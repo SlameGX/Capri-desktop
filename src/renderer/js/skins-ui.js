@@ -15,10 +15,13 @@ let editingSkinId = null;
 let selectedSpritePath = '';
 let selectedLeftPath = '';
 let selectedRightPath = '';
+let selectedLeftBodyPath = '';
+let selectedRightBodyPath = '';
 let selectedFacePath = '';
-let previewSprites = { front: '', left: '', right: '', face: '' };
-let clearAngleFlags = { left: false, right: false, face: false };
+let previewSprites = { front: '', left: '', right: '', leftBody: '', rightBody: '', face: '' };
+let clearAngleFlags = { left: false, right: false, leftBody: false, rightBody: false, face: false };
 let previewAngle = 'all'; // 'all' | 'front' | 'left' | 'right'
+let sideWizardStep = 'arms'; // 'arms' | 'body' | 'merge'
 
 // Rig Editor & Live WebGL Tester state
 const MIN_ZOOM = 1;
@@ -61,6 +64,8 @@ function skinAngles(skin) {
     front: sp.front || skin?.previewUrl || skin?.spriteUrl || '',
     left: sp.left || '',
     right: sp.right || '',
+    leftBody: sp.leftBody || '',
+    rightBody: sp.rightBody || '',
   };
 }
 // Approximate CSS preview filter so hue-shifted & raw shader skins look distinct on cards too.
@@ -476,9 +481,109 @@ function resetZoom() {
   }
 }
 
+const SIDE_ARM_KEYS = new Set(['shoulderL', 'elbowL', 'handL', 'shoulderR', 'elbowR', 'handR']);
+
+function isSideAngle(angle = previewAngle) {
+  return angle === 'left' || angle === 'right';
+}
+
+function bodySpriteKey(angle) {
+  return angle === 'left' ? 'leftBody' : angle === 'right' ? 'rightBody' : '';
+}
+
+function activeStageLayer(angle = previewAngle) {
+  if (angle === 'all' || angle === 'front') {
+    return { directUrl: previewSprites.front || '', mirrorUrl: '', isBodyLayer: false };
+  }
+  if (sideWizardStep === 'body') {
+    const key = bodySpriteKey(angle);
+    const otherKey = angle === 'left' ? 'rightBody' : 'leftBody';
+    const directUrl = previewSprites[key] || '';
+    const mirrorUrl = !directUrl && previewSprites[otherKey] ? previewSprites[otherKey] : '';
+    return { directUrl, mirrorUrl, isBodyLayer: true };
+  }
+  const other = angle === 'left' ? 'right' : 'left';
+  const directUrl = previewSprites[angle] || '';
+  const mirrorUrl = !directUrl && previewSprites[other] ? previewSprites[other] : '';
+  return { directUrl, mirrorUrl, isBodyLayer: false };
+}
+
+function activeJointDefs(angle = activeRigAngle()) {
+  const defs = jointsForAngle(angle);
+  if (!isSideAngle(angle)) return defs;
+  if (sideWizardStep === 'arms') return defs.filter((d) => SIDE_ARM_KEYS.has(d.key));
+  if (sideWizardStep === 'body') return defs.filter((d) => !SIDE_ARM_KEYS.has(d.key));
+  return defs;
+}
+
+function updateSideWizardUI() {
+  const wizard = $('#side-layer-wizard');
+  if (!wizard) return;
+  const show = isSideAngle(previewAngle);
+  wizard.hidden = !show;
+  if (!show) return;
+
+  const angle = previewAngle;
+  const bKey = bodySpriteKey(angle);
+  const sideLabel = angle === 'left' ? 'Sol' : 'Sağ';
+  const hasArms = Boolean(previewSprites[angle] || previewSprites[angle === 'left' ? 'right' : 'left']);
+  const hasBody = Boolean(previewSprites[bKey]);
+
+  for (const btn of $$('.side-step-btn')) {
+    const s = btn.dataset.step;
+    btn.classList.toggle('is-active', s === sideWizardStep);
+    btn.classList.toggle('is-done', (s === 'arms' && hasArms) || (s === 'body' && hasBody) || (s === 'merge' && hasArms && hasBody));
+  }
+
+  const descEl = $('#side-wizard-desc');
+  const pickBtn = $('#btn-pick-side-layer');
+  const clearBodyBtn = $('#btn-clear-side-body');
+  const nextBtn = $('#btn-side-next');
+
+  if (sideWizardStep === 'arms') {
+    descEl.textContent = `Adım 1/3 (${sideLabel}): Kollar olan (T-Pose) yan görseli seç; omuz, dirsek, el ve kol kalınlıklarını ayarla.`;
+    pickBtn.hidden = false;
+    pickBtn.textContent = previewSprites[angle] ? `🖼️ ${sideLabel} T-Pose Değiştir…` : `🖼️ ${sideLabel} T-Pose Seç…`;
+    clearBodyBtn.hidden = true;
+    nextBtn.textContent = 'Sonraki: Kolsuz Gövde →';
+  } else if (sideWizardStep === 'body') {
+    descEl.textContent = hasBody
+      ? `Adım 2/3 (${sideLabel}): Kolsuz görsel yüklü. Yüz, boyun, kalça, diz ve ayak bileğini ayarla.`
+      : `Adım 2/3 (${sideLabel}): Kolların altındaki göğüs/omzun görünmesi için kolsuz yan görseli yükle.`;
+    pickBtn.hidden = false;
+    pickBtn.textContent = hasBody ? '🦴 Kolsuz Görseli Değiştir…' : '🦴 Kolsuz Görsel Seç…';
+    clearBodyBtn.hidden = !hasBody;
+    nextBtn.textContent = 'Sonraki: Birleştir ✓';
+  } else {
+    descEl.textContent = hasBody
+      ? `Adım 3/3 (${sideLabel}): Kolsuz gövde + kollar birleştirildi! Animasyonlarla test edebilirsin.`
+      : `Adım 3/3 (${sideLabel}): Ön izleme aktif. Daha temiz göğüs/omuz için 2. adıma kolsuz gövde ekleyebilirsin.`;
+    pickBtn.hidden = true;
+    clearBodyBtn.hidden = true;
+    nextBtn.textContent = '← Adım 1: Kollar';
+  }
+}
+
+function setSideWizardStep(step) {
+  sideWizardStep = step;
+  if (step === 'arms' || step === 'body') {
+    stopRigTest();
+    pinsEnabled = true;
+    selectedJointKey = step === 'arms'
+      ? (previewAngle === 'right' ? 'shoulderR' : 'shoulderL')
+      : 'neck';
+    updateCreatorPreview();
+  } else if (step === 'merge') {
+    if ($('#f-rig').value === 'custom') $('#f-rig').value = 'rigged';
+    updateCreatorPreview();
+    startRigTest(activeTestAnim !== 'stop' ? activeTestAnim : 'stand');
+  }
+}
+
 function setAngleTab(angle) {
   previewAngle = angle;
   for (const b of $$('.angle-tab')) b.classList.toggle('is-active', b.dataset.angle === angle);
+  if (!isSideAngle(angle)) sideWizardStep = 'arms';
   previewZoom = 1;
   previewPanX = 0;
   previewPanY = 0;
@@ -495,13 +600,13 @@ const SIDE_PAIR_MAP = {
 };
 
 function syncSelectedJointForAngle(angle) {
-  const defs = jointsForAngle(angle);
+  const defs = activeJointDefs(angle);
   if (defs.some((d) => d.key === selectedJointKey)) return defs;
   const swapped = SIDE_PAIR_MAP[selectedJointKey];
   if (swapped && defs.some((d) => d.key === swapped)) {
     selectedJointKey = swapped;
   } else {
-    selectedJointKey = 'neck';
+    selectedJointKey = defs[0]?.key || 'neck';
   }
   return defs;
 }
@@ -543,15 +648,19 @@ function renderRigOverlay() {
   const toggleBtn = $('#btn-toggle-pins');
   if (!svg) return;
 
-  const canShowPins = pinsEnabled && previewAngle !== 'all' && Boolean(previewSprites[previewAngle]) && activeTestAnim === 'stop';
+  const layer = activeStageLayer(previewAngle);
+  const canShowPins = pinsEnabled && previewAngle !== 'all' && Boolean(layer.directUrl || layer.mirrorUrl) && activeTestAnim === 'stop';
   // SVGElement does not implement HTMLElement.hidden, so toggle the HTML attribute directly.
   svg.toggleAttribute('hidden', !canShowPins);
   pinBar.hidden = !canShowPins;
   toggleBtn?.classList.toggle('is-toggled', pinsEnabled && previewAngle !== 'all');
 
+  const isSideArmOnly = isSideAngle(previewAngle) && sideWizardStep === 'arms';
+  const isSideBodyOnly = isSideAngle(previewAngle) && sideWizardStep === 'body';
+
   const mirrorBtn = $('#btn-mirror-rig');
   if (mirrorBtn) {
-    const showMirror = canShowPins && (previewAngle === 'left' || previewAngle === 'right');
+    const showMirror = canShowPins && isSideAngle(previewAngle);
     mirrorBtn.hidden = !showMirror;
     if (showMirror) {
       mirrorBtn.textContent = previewAngle === 'left' ? '⇄ Sağdan Aynala' : '⇄ Soldan Aynala';
@@ -560,7 +669,11 @@ function renderRigOverlay() {
   const tposeWrap = $('#rig-tpose-wrap');
   const tposeBtn = $('#btn-rig-tpose');
   if (tposeWrap) {
-    tposeWrap.hidden = !canShowPins;
+    tposeWrap.hidden = !canShowPins || isSideBodyOnly;
+  }
+  const radiiRow = $('.rig-radii-row');
+  if (radiiRow) {
+    radiiRow.hidden = isSideBodyOnly;
   }
 
   if (!canShowPins) {
@@ -574,7 +687,7 @@ function renderRigOverlay() {
   if (tposeCheck) tposeCheck.checked = Boolean(rig.tPose);
   tposeBtn?.classList.toggle('is-toggled', Boolean(rig.tPose));
   buildPinChips(angle);
-  const defs = jointsForAngle(angle);
+  const defs = activeJointDefs(angle);
   const shR = rig.shoulderRadius ?? rig.armRadius ?? 0.10;
   const elR = rig.elbowRadius ?? rig.armRadius ?? 0.09;
   const haR = rig.handRadius ?? rig.armRadius ?? 0.08;
@@ -630,8 +743,10 @@ function renderRigOverlay() {
     addTaperedSeg(grp, el, ha, elR, haR);
     svg.append(grp);
   };
-  if (showLeft) armGuide(rig.shoulderL, rig.elbowL, rig.handL, '#ff2152');
-  if (showRight) armGuide(rig.shoulderR, rig.elbowR, rig.handR, '#ffb300');
+  const showArmGuides = !isSideBodyOnly;
+  const showBodyGuides = !isSideArmOnly;
+  if (showArmGuides && showLeft) armGuide(rig.shoulderL, rig.elbowL, rig.handL, '#ff2152');
+  if (showArmGuides && showRight) armGuide(rig.shoulderR, rig.elbowR, rig.handR, '#ffb300');
 
   // Skeleton guide lines
   const bone = (a, b, color, width = 1.05) => svg.append(svgEl('line', {
@@ -641,11 +756,13 @@ function renderRigOverlay() {
   }));
 
   // Hip horizontal guide (and leg split vertical guide on front view only)
-  svg.append(svgEl('line', {
-    x1: (0.08 * vw).toFixed(2), y1: PY(rig.hipY), x2: (0.92 * vw).toFixed(2), y2: PY(rig.hipY),
-    stroke: '#caa8ff', 'stroke-width': (0.9 * zScale).toFixed(2), 'stroke-dasharray': `${(2.5 * zScale).toFixed(2)} ${(2 * zScale).toFixed(2)}`, opacity: 0.9,
-    'pointer-events': 'none',
-  }));
+  if (showBodyGuides) {
+    svg.append(svgEl('line', {
+      x1: (0.08 * vw).toFixed(2), y1: PY(rig.hipY), x2: (0.92 * vw).toFixed(2), y2: PY(rig.hipY),
+      stroke: '#caa8ff', 'stroke-width': (0.9 * zScale).toFixed(2), 'stroke-dasharray': `${(2.5 * zScale).toFixed(2)} ${(2 * zScale).toFixed(2)}`, opacity: 0.9,
+      'pointer-events': 'none',
+    }));
+  }
   if (angle === 'front') {
     svg.append(svgEl('line', {
       x1: PX(rig.legSplitX), y1: PY(rig.hipY), x2: PX(rig.legSplitX), y2: (0.96 * vh).toFixed(2),
@@ -654,7 +771,7 @@ function renderRigOverlay() {
     }));
   }
 
-  bone(rig.face, rig.neck, '#36ff7a');
+  if (showBodyGuides) bone(rig.face, rig.neck, '#36ff7a');
   if (angle === 'front') {
     bone(rig.neck, { x: (rig.shoulderL.x + rig.shoulderR.x) * 0.5, y: (rig.shoulderL.y + rig.shoulderR.y) * 0.5 }, '#00e5ff');
     bone(rig.shoulderL, rig.shoulderR, '#ffb300');
@@ -664,16 +781,24 @@ function renderRigOverlay() {
     bone(rig.neck, rig.shoulderR, '#00e5ff');
   }
   if (showLeft) {
-    bone(rig.shoulderL, rig.elbowL, '#ff2152', 1.3);
-    bone(rig.elbowL, rig.handL, '#ff7096', 1.25);
-    bone({ x: rig.kneeL.x, y: rig.hipY }, rig.kneeL, '#38bdf8', 1.25);
-    bone(rig.kneeL, rig.ankleL, '#7dd3fc', 1.15);
+    if (showArmGuides) {
+      bone(rig.shoulderL, rig.elbowL, '#ff2152', 1.3);
+      bone(rig.elbowL, rig.handL, '#ff7096', 1.25);
+    }
+    if (showBodyGuides) {
+      bone({ x: rig.kneeL.x, y: rig.hipY }, rig.kneeL, '#38bdf8', 1.25);
+      bone(rig.kneeL, rig.ankleL, '#7dd3fc', 1.15);
+    }
   }
   if (showRight) {
-    bone(rig.shoulderR, rig.elbowR, '#ffb300', 1.3);
-    bone(rig.elbowR, rig.handR, '#ffe066', 1.25);
-    bone({ x: rig.kneeR.x, y: rig.hipY }, rig.kneeR, '#fb923c', 1.25);
-    bone(rig.kneeR, rig.ankleR, '#fdba74', 1.15);
+    if (showArmGuides) {
+      bone(rig.shoulderR, rig.elbowR, '#ffb300', 1.3);
+      bone(rig.elbowR, rig.handR, '#ffe066', 1.25);
+    }
+    if (showBodyGuides) {
+      bone({ x: rig.kneeR.x, y: rig.hipY }, rig.kneeR, '#fb923c', 1.25);
+      bone(rig.kneeR, rig.ankleR, '#fdba74', 1.15);
+    }
   }
 
   // Draggable joint pins (only joints relevant to the active angle)
@@ -732,6 +857,13 @@ function applyJointCoord(angle, key, nx, ny) {
     rig[key].y = cy;
   }
   rig.profile = angle === 'front' ? 'front' : 'side';
+  if (angle === 'left' || angle === 'right') {
+    const shPt = angle === 'left' ? rig.shoulderL : rig.shoulderR;
+    const haPt = angle === 'left' ? rig.handL : rig.handR;
+    const dx = angle === 'left' ? (shPt.x - haPt.x) : (haPt.x - shPt.x);
+    const dy = haPt.y - shPt.y;
+    if (Math.hypot(dx, dy) > 0.12 && Math.atan2(dy, dx) < 0.48) rig.tPose = true;
+  }
   if ($('#f-rig').value === 'custom') $('#f-rig').value = 'rigged';
   renderRigOverlay();
 }
@@ -793,12 +925,20 @@ async function startRigTest(anim) {
     return;
   }
 
+  if (isSideAngle(targetAngle) && sideWizardStep !== 'merge') {
+    sideWizardStep = 'merge';
+    updateSideWizardUI();
+  }
+
   activeTestAnim = anim;
   previewWebglMirrored = isMirroredFallback;
   for (const b of $$('.rig-test-btn')) b.classList.toggle('is-active', b.dataset.anim === anim);
 
   const img = await loadImg(srcUrl).catch(() => null);
   if (!img) return;
+  const bodyKey = bodySpriteKey(effectiveAngle);
+  const bodyUrl = bodyKey ? previewSprites[bodyKey] : '';
+  const bodyImg = bodyUrl ? await loadImg(bodyUrl).catch(() => null) : null;
 
   const rigMode = $('#f-rig').value;
   const skinCfg = {
@@ -817,6 +957,8 @@ async function startRigTest(anim) {
     front: effectiveAngle === 'front' ? img : (previewSprites.front ? await loadImg(previewSprites.front).catch(() => img) : img),
     left: effectiveAngle === 'left' ? img : null,
     right: effectiveAngle === 'right' ? img : null,
+    leftBody: effectiveAngle === 'left' ? bodyImg : null,
+    rightBody: effectiveAngle === 'right' ? bodyImg : null,
   };
 
   if (!previewRenderer) {
@@ -884,6 +1026,7 @@ async function applyTPoseRig() {
   stopRigTest();
   if (previewAngle === 'all') setAngleTab('front');
   const angle = activeRigAngle();
+  if (isSideAngle(angle)) sideWizardStep = 'arms';
   pinsEnabled = true;
   if ($('#f-rig').value === 'custom') $('#f-rig').value = 'rigged';
 
@@ -958,7 +1101,39 @@ async function applyTPoseRig() {
   setRigStatus(`🧍 ${label} açı T-Pose olarak hizalandı. "Duruş" veya "Yürü" ile normal animasyonu test edebilirsin.`);
 }
 
+function mergeBodyJoints(angle, detected) {
+  const cur = ensureAngleRig(angle);
+  rigData[angle] = normalizeAngleRig({
+    ...cur,
+    face: detected.face,
+    neck: detected.neck,
+    hipY: detected.hipY,
+    legSplitX: detected.legSplitX,
+    kneeL: detected.kneeL,
+    ankleL: detected.ankleL,
+    kneeR: detected.kneeR,
+    ankleR: detected.ankleR,
+  }, angle);
+}
+
 async function runAutoRigSilhouette() {
+  if (isSideAngle(previewAngle) && sideWizardStep === 'body') {
+    const bKey = bodySpriteKey(previewAngle);
+    const bodyUrl = previewSprites[bKey];
+    if (!bodyUrl) {
+      setRigStatus('Önce 2. adım için kolsuz yan görseli seç.', true);
+      return;
+    }
+    const img = await loadImg(bodyUrl);
+    mergeBodyJoints(previewAngle, detectRigFromImage(img, previewAngle));
+    $('#f-rig').value = 'rigged';
+    pinsEnabled = true;
+    stopRigTest();
+    updateCreatorPreview();
+    setRigStatus('✓ Kolsuz gövdeden kafa, kalça, diz ve ayak bileği noktaları bulundu (kol pinlerin korundu).');
+    return;
+  }
+
   const targets = previewAngle === 'all'
     ? ['front', 'left', 'right'].filter((a) => Boolean(previewSprites[a]))
     : previewAngle === 'front'
@@ -984,6 +1159,35 @@ async function runAutoRigSilhouette() {
 }
 
 async function runAutoRigAI() {
+  if (isSideAngle(previewAngle) && sideWizardStep === 'body') {
+    const bKey = bodySpriteKey(previewAngle);
+    const bodyUrl = previewSprites[bKey];
+    if (!bodyUrl) {
+      setRigStatus('Önce 2. adım için kolsuz yan görseli seç.', true);
+      return;
+    }
+    const btn = $('#btn-autorig-ai');
+    btn.disabled = true;
+    setRigStatus('🤖 Kolsuz gövde AI ile analiz ediliyor…');
+    try {
+      const img = await loadImg(bodyUrl);
+      const res = await host.detectSkinPoseAI({ dataUrl: imageToResizedPngDataUrl(img, 512), angle: previewAngle });
+      if (!res?.ok) {
+        setRigStatus(res?.error || 'AI Pose Tespiti başarısız.', true);
+        return;
+      }
+      mergeBodyJoints(previewAngle, normalizeAngleRig(res.rig, previewAngle));
+      $('#f-rig').value = 'rigged';
+      pinsEnabled = true;
+      stopRigTest();
+      updateCreatorPreview();
+      setRigStatus(`✓ Kolsuz gövde AI Tespiti tamamlandı (${res.provider} / ${res.model}). Kol pinlerin korundu.`);
+    } finally {
+      btn.disabled = false;
+    }
+    return;
+  }
+
   const targets = previewAngle === 'all'
     ? ['front', 'left', 'right'].filter((a) => Boolean(previewSprites[a]))
     : (previewSprites[previewAngle] ? [previewAngle] : []);
@@ -1052,6 +1256,7 @@ function updateCreatorPreview() {
   const activeAngles = ['Ön', left ? 'Sol' : null, right ? 'Sağ' : null].filter(Boolean);
   const count = (front ? 1 : 0) + (left ? 1 : 0) + (right ? 1 : 0);
   $('#preview-angles-summary').textContent = `Açılar: ${front ? activeAngles.join(' · ') : 'Yok'} (${count}/3)`;
+  updateSideWizardUI();
 
   if (activeTestAnim !== 'stop') {
     startRigTest(activeTestAnim);
@@ -1129,10 +1334,7 @@ function updateCreatorPreview() {
   } else {
     trioEl.hidden = true;
     singleEl.hidden = false;
-    const directUrl = previewAngle === 'left' ? left : previewAngle === 'right' ? right : front;
-    const mirrorUrl = !directUrl && previewAngle === 'left' && right
-      ? right
-      : (!directUrl && previewAngle === 'right' && left ? left : '');
+    const { directUrl, mirrorUrl, isBodyLayer } = activeStageLayer(previewAngle);
     const targetUrl = directUrl || mirrorUrl;
     const spriteEl = $('#preview-sprite');
     const viewportEl = $('#rig-viewport');
@@ -1148,7 +1350,9 @@ function updateCreatorPreview() {
       viewportEl.hidden = true;
       placeholderEl.hidden = false;
       const angleLabel = previewAngle === 'left' ? 'Sol' : previewAngle === 'right' ? 'Sağ' : 'Ön';
-      $('#preview-placeholder-text').textContent = `${angleLabel} açı görseli henüz seçilmedi.`;
+      $('#preview-placeholder-text').textContent = isBodyLayer
+        ? `${angleLabel} açı için henüz kolsuz gövde görseli yüklenmedi (yukarıdan seçebilirsin).`
+        : `${angleLabel} açı görseli henüz seçilmedi.`;
     }
   }
   renderRigOverlay();
@@ -1177,10 +1381,13 @@ function resetCreatorForm() {
   selectedSpritePath = '';
   selectedLeftPath = '';
   selectedRightPath = '';
+  selectedLeftBodyPath = '';
+  selectedRightBodyPath = '';
   selectedFacePath = '';
-  previewSprites = { front: '', left: '', right: '', face: '' };
-  clearAngleFlags = { left: false, right: false, face: false };
+  previewSprites = { front: '', left: '', right: '', leftBody: '', rightBody: '', face: '' };
+  clearAngleFlags = { left: false, right: false, leftBody: false, rightBody: false, face: false };
   rigData = { front: null, left: null, right: null };
+  sideWizardStep = 'arms';
   pinsEnabled = false;
   resetZoom();
   setRigStatus('');
@@ -1224,6 +1431,8 @@ function startEditSkin(skin) {
   previewSprites.front = angles.front;
   previewSprites.left = angles.left;
   previewSprites.right = angles.right;
+  previewSprites.leftBody = angles.leftBody;
+  previewSprites.rightBody = angles.rightBody;
   previewSprites.face = (skin.portraitUrl && skin.portraitUrl !== angles.front) ? skin.portraitUrl : '';
   rigData = normalizeRig(skin.rig);
   pinsEnabled = skin.rigMode === 'rigged';
@@ -1302,7 +1511,10 @@ async function bindEvents() {
   const previewStage = $('#preview-stage');
   previewStage?.addEventListener('wheel', (e) => {
     if (previewAngle === 'all' && activeTestAnim === 'stop' && !previewSprites.front) return;
-    if (previewAngle !== 'all' && !previewSprites[previewAngle] && activeTestAnim === 'stop') return;
+    if (previewAngle !== 'all' && activeTestAnim === 'stop') {
+      const layer = activeStageLayer(previewAngle);
+      if (!layer.directUrl && !layer.mirrorUrl) return;
+    }
     e.preventDefault();
     const factor = e.deltaY < 0 ? 1.18 : 1 / 1.18;
     zoomAt(previewZoom * factor, e.clientX, e.clientY);
@@ -1428,6 +1640,47 @@ async function bindEvents() {
       renderRigOverlay();
     });
   }
+
+  for (const btn of $$('.side-step-btn')) {
+    btn.addEventListener('click', () => setSideWizardStep(btn.dataset.step || 'arms'));
+  }
+
+  $('#btn-pick-side-layer')?.addEventListener('click', async () => {
+    if (!isSideAngle(previewAngle)) return;
+    if (sideWizardStep === 'arms') {
+      $(previewAngle === 'left' ? '#btn-pick-left' : '#btn-pick-right')?.click();
+      return;
+    }
+    const sideLabel = previewAngle === 'left' ? 'Sol' : 'Sağ';
+    const picked = await host.pickSkinImage(`${sideLabel} Kolsuz Gövde Sprite Seç (PNG / WEBP)`);
+    if (!picked) return;
+    const bKey = bodySpriteKey(previewAngle);
+    if (previewAngle === 'left') selectedLeftBodyPath = picked.filePath;
+    else selectedRightBodyPath = picked.filePath;
+    previewSprites[bKey] = picked.dataUrl;
+    clearAngleFlags[bKey] = false;
+    pinsEnabled = true;
+    stopRigTest();
+    updateCreatorPreview();
+    setRigStatus(`🦴 ${sideLabel} kolsuz gövde yüklendi. Şimdi kafa, boyun, kalça, diz ve ayak bileği pinlerini ayarlayabilirsin.`);
+  });
+
+  $('#btn-clear-side-body')?.addEventListener('click', () => {
+    if (!isSideAngle(previewAngle)) return;
+    const bKey = bodySpriteKey(previewAngle);
+    if (previewAngle === 'left') selectedLeftBodyPath = '';
+    else selectedRightBodyPath = '';
+    previewSprites[bKey] = '';
+    clearAngleFlags[bKey] = true;
+    stopRigTest();
+    updateCreatorPreview();
+  });
+
+  $('#btn-side-next')?.addEventListener('click', () => {
+    if (sideWizardStep === 'arms') setSideWizardStep('body');
+    else if (sideWizardStep === 'body') setSideWizardStep('merge');
+    else setSideWizardStep('arms');
+  });
 
   for (const btn of $$('.rig-test-btn')) {
     btn.addEventListener('click', () => startRigTest(btn.dataset.anim));
@@ -1581,9 +1834,13 @@ async function bindEvents() {
         spritePath: selectedSpritePath,
         spriteLeftPath: selectedLeftPath,
         spriteRightPath: selectedRightPath,
+        spriteLeftBodyPath: selectedLeftBodyPath,
+        spriteRightBodyPath: selectedRightBodyPath,
         facePath: selectedFacePath,
         clearLeft: clearAngleFlags.left,
         clearRight: clearAngleFlags.right,
+        clearLeftBody: clearAngleFlags.leftBody,
+        clearRightBody: clearAngleFlags.rightBody,
         clearFace: clearAngleFlags.face,
         applyNow: $('#f-apply-now').checked,
         shader: {

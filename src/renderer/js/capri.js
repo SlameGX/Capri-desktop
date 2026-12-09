@@ -36,14 +36,14 @@ export function resolveAnglePose({
   if (!hasLeft && !hasRight) {
     return { angle: 'front', flipX: facing };
   }
-  const directional = stance === 'walk'
+  const directional = stance !== 'fall' && (
+    stance === 'walk'
     || stance === 'climb'
-    || stance === 'wall_hang'
     || stance === 'wall_slide'
     || (stance === 'peek' && (peekSide === 'left' || peekSide === 'right'))
-    || (stance === 'fall' && Math.abs(vx) > 30)
     || Boolean(pointing)
-    || Boolean(actDirectional);
+    || Boolean(actDirectional)
+  );
 
   if (!directional) {
     return { angle: 'front', flipX: 1 };
@@ -235,7 +235,7 @@ export class Capri {
       peekSide: this.peekSide,
       vx: this.vx,
       pointing: Boolean(this.pointing),
-      actDirectional: Boolean(this.act?.player?.act?.directional),
+      actDirectional: this.act?.player?.name === 'trip',
     });
     this.activeAngle = pose.angle;
     this.flipX = pose.flipX;
@@ -441,8 +441,8 @@ export class Capri {
 
   drawFrame(now = performance.now()) {
     this.lastDraw = now;
-    this.animate(now);
     this.syncAnglePose();
+    this.animate(now);
     this.sprite.draw(this.p);
     this.place();
   }
@@ -451,9 +451,10 @@ export class Capri {
   animate(now) {
     const p = this.p;
     p.seed = Math.random() * 100; // a fresh drawing, so the line boils
+    const spriteFacing = this.flipX ?? this.facing;
 
     const under = this.base.sample(now);
-    const base = under ? this.base.resolve(under.pose, this.facing) : {};
+    const base = under ? this.base.resolve(under.pose, spriteFacing) : {};
     let act = null;
     let cue = null;
     if (under && under.index !== this.baseIndex) {
@@ -463,7 +464,7 @@ export class Capri {
     if (this.act) {
       const drawing = this.act.player.sample(now);
       if (drawing) {
-        act = this.act.player.resolve(drawing.pose, this.facing);
+        act = this.act.player.resolve(drawing.pose, spriteFacing);
         if (drawing.index !== this.act.index) {
           this.act.index = drawing.index;
           cue = drawing.cue;
@@ -1108,8 +1109,8 @@ export class Capri {
         break;
       case 'grip': {
         this.voice.play('tick', { soft: true });
-        const wallX = this.wallSide === 'left' ? this.pos.x - 8 * s : this.pos.x + 8 * s;
-        this.fx.burst(wallX, this.pos.y - 110 * s, { count: 3, power: 0.25, spread: 12 * s });
+        const wallX = this.wallSide === 'left' ? this.pos.x - 16 * s : this.pos.x + 16 * s;
+        this.fx.burst(wallX, this.pos.y - 260 * s, { count: 3, power: 0.25, spread: 12 * s });
         break;
       }
       case 'slide_spark': {

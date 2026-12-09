@@ -370,6 +370,22 @@
               <button id="btn-rig-reset" class="btn btn--small" type="button" title="Aktif açının rig noktalarını varsayılana sıfırla">↺ Sıfırla</button>
             </div>
 
+            <div id="side-layer-wizard" class="side-wizard" hidden>
+              <div class="side-wizard__steps" role="tablist" aria-label="Yan Profil Katman Adımları">
+                <button class="side-step-btn is-active" data-step="arms" type="button">1. T-Pose Kollar</button>
+                <button class="side-step-btn" data-step="body" type="button">2. Kolsuz Gövde</button>
+                <button class="side-step-btn" data-step="merge" type="button">3. Birleştir</button>
+              </div>
+              <div class="side-wizard__row">
+                <span id="side-wizard-desc" class="side-wizard__desc"></span>
+                <div class="side-wizard__actions">
+                  <button id="btn-pick-side-layer" class="btn btn--small" type="button">🖼️ Görsel Seç…</button>
+                  <button id="btn-clear-side-body" class="btn btn--danger btn--small" type="button" hidden title="Kolsuz gövde katmanını kaldır">✕</button>
+                  <button id="btn-side-next" class="btn btn--primary btn--small" type="button">Sonraki →</button>
+                </div>
+              </div>
+            </div>
+
             <div class="preview-zoom-bar" id="preview-zoom-bar">
               <div class="preview-zoom-bar__btns">
                 <button id="btn-zoom-out" class="zoom-btn" type="button" title="Uzaklaştır">−</button>

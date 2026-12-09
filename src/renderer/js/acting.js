@@ -92,33 +92,41 @@ export const ACTS = {
     ],
   },
 
-  // climbing up a wall / screen edge: alternating arm grabs, claws digging in, scrambling legs
+  // climbing up a wall / screen edge like ascending a ladder: hand-over-hand overhead reach, elbow pull, alternating high knees
   climb: {
     loop: true,
     fps: 24,
     directional: true,
     keys: [
-      // 1. Hand 1 grips high: upper arm reaches, claw digs into wall; lower arm braces.
-      [2, { armL: 0.88, longL: 1.28, armR: 0.2, longR: 1.0, kickL: -0.18, kickR: 0.35, sit: 0.2, bob: -2, tilt: 5, head: 0.12, mane: 0.1 }, 'grip'],
-      // 2. Pull up 1: arm pulls body up, legs push.
-      [3, { armL: 0.55, longL: 1.15, armR: 0.05, longR: 0.95, kickL: -0.05, kickR: 0.18, sit: 0.12, bob: -8, tilt: 6.5, sy: 1.06, sx: 0.95, head: 0.08 }],
-      // 3. Hand 2 reaches: other arm reaches high up past first arm.
-      [2, { armL: 0.2, longL: 1.0, armR: 0.92, longR: 1.32, kickL: 0.35, kickR: -0.18, sit: 0.2, bob: -4, tilt: 5.5, head: 0.1, mane: 0.1 }, 'grip'],
-      // 4. Pull up 2: second arm pulls body up.
-      [3, { armL: 0.05, longL: 0.95, armR: 0.58, longR: 1.15, kickL: 0.18, kickR: -0.05, sit: 0.12, bob: -9, tilt: 6.5, sy: 1.06, sx: 0.95, head: 0.08 }],
+      // 1. Hand L grabs high rung overhead while opposite (R) knee steps high onto rung
+      [2, { armL: 1.24, longL: 1.16, armR: 0.36, longR: 1.0, kickL: -0.08, kickR: 0.62, sit: 0.24, bob: 3, tilt: 5.5, sy: 0.96, sx: 1.03, head: -0.04, hair: -1.0, mane: 0.04 }, 'grip'],
+      // 2. Weight shifts onto R foot while L arm begins pulling down and R hand releases low rung
+      [2, { armL: 0.98, longL: 1.08, armR: 0.18, longR: 0.98, kickL: -0.04, kickR: 0.44, sit: 0.22, bob: 1, tilt: 6.5, sy: 0.99, sx: 1.01, head: -0.01, hair: 0.4 }],
+      // 3. Pull-up 1: L elbow bends and hauls chest upward while R leg extends down
+      [2, { armL: 0.64, longL: 1.02, armR: 0.46, longR: 1.04, kickL: 0.22, kickR: 0.14, sit: 0.20, bob: -6, tilt: 7.0, sy: 1.05, sx: 0.96, head: 0.04, hair: 1.8 }],
+      // 4. Transition 1: L hand braces at chest while R hand reaches past toward next rung, L knee lifts
+      [2, { armL: 0.42, longL: 1.0, armR: 0.96, longR: 1.12, kickL: 0.50, kickR: -0.02, sit: 0.23, bob: -3, tilt: 6.0, sy: 1.01, sx: 0.99, head: 0.01, hair: 0.8 }],
+      // 5. Hand R grabs high rung overhead while opposite (L) knee steps high onto rung
+      [2, { armL: 0.36, longL: 1.0, armR: 1.24, longR: 1.16, kickL: 0.62, kickR: -0.08, sit: 0.24, bob: 3, tilt: 5.5, sy: 0.96, sx: 1.03, head: -0.04, hair: 1.0, mane: 0.04 }, 'grip'],
+      // 6. Weight shifts onto L foot while R arm begins pulling down and L hand releases low rung
+      [2, { armL: 0.18, longL: 0.98, armR: 0.98, longR: 1.08, kickL: 0.44, kickR: -0.04, sit: 0.22, bob: 1, tilt: 6.5, sy: 0.99, sx: 1.01, head: -0.01, hair: -0.4 }],
+      // 7. Pull-up 2: R elbow bends and hauls chest upward while L leg extends down
+      [2, { armL: 0.46, longL: 1.04, armR: 0.64, longR: 1.02, kickL: 0.14, kickR: 0.22, sit: 0.20, bob: -6, tilt: 7.0, sy: 1.05, sx: 0.96, head: 0.04, hair: -1.8 }],
+      // 8. Transition 2: R hand braces at chest while L hand reaches past toward next rung, R knee lifts
+      [2, { armL: 0.96, longL: 1.12, armR: 0.42, longR: 1.0, kickL: -0.02, kickR: 0.50, sit: 0.23, bob: -3, tilt: 6.0, sy: 1.01, sx: 0.99, head: 0.01, hair: -0.8 }],
     ],
   },
 
-  // perched / clinging to the wall, resting with one claw anchored like a cyber-cat
+  // perched / clinging to the wall, resting in front view holding onto the monitor edge with one hand
   wall_hang: {
     loop: true,
     fps: 12,
     directional: true,
     keys: [
-      [12, { armL: 0.78, longL: 1.2, armR: -0.12, kickL: 0.24, kickR: 0.08, sit: 0.18, tilt: 6, head: -0.08, hair: -1.5, mane: -0.04 }],
-      [2, { armL: 0.80, longL: 1.22, armR: -0.10, kickL: 0.26, kickR: 0.06, sit: 0.19, tilt: 6.5, head: -0.04, hair: -0.5 }],
-      [10, { armL: 0.78, longL: 1.2, armR: -0.14, kickL: 0.22, kickR: 0.08, sit: 0.18, tilt: 6, head: -0.12, hair: -2.0, mane: 0.02 }],
-      [2, { armL: 0.76, longL: 1.18, armR: -0.12, kickL: 0.24, kickR: 0.08, sit: 0.18, tilt: 5.5, head: -0.08, hair: -1.0 }],
+      [12, { reach: 0.94, long: 1.24, armL: -0.14, armR: -0.14, kickL: 0.14, kickR: -0.06, sit: 0.14, tilt: 5, head: -0.08, hair: -1.5, mane: -0.04 }],
+      [2, { reach: 0.96, long: 1.26, armL: -0.12, armR: -0.12, kickL: 0.16, kickR: -0.08, sit: 0.15, tilt: 5.5, head: -0.04, hair: -0.5 }],
+      [10, { reach: 0.94, long: 1.24, armL: -0.16, armR: -0.16, kickL: 0.12, kickR: -0.06, sit: 0.14, tilt: 5, head: -0.12, hair: -2.0, mane: 0.02 }],
+      [2, { reach: 0.92, long: 1.22, armL: -0.14, armR: -0.14, kickL: 0.14, kickR: -0.06, sit: 0.14, tilt: 4.5, head: -0.08, hair: -1.0 }],
     ],
   },
 

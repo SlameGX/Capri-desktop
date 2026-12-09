@@ -36,9 +36,11 @@ async function loadSkinAssets(skin) {
   const frontUrl = skin?.sprites?.front || skin?.spriteUrl || fallbackSprite;
   const image = await loadImage(frontUrl).catch(() => loadImage(fallbackSprite));
   const loadOptional = (url) => (url ? loadImage(url).catch(() => null) : Promise.resolve(null));
-  const [leftImage, rightImage, ...cutinEntries] = await Promise.all([
+  const [leftImage, rightImage, leftBodyImage, rightBodyImage, ...cutinEntries] = await Promise.all([
     loadOptional(skin?.sprites?.left),
     loadOptional(skin?.sprites?.right),
+    loadOptional(skin?.sprites?.leftBody),
+    loadOptional(skin?.sprites?.rightBody),
     ...CUTINS.map(async (name) => {
       const url = skin?.cutins?.[name] || `../../assets/capri/cutin-${name}.png`;
       const img = await loadImage(url).catch(() => loadImage(`../../assets/capri/cutin-${name}.png`).catch(() => null));
@@ -47,7 +49,7 @@ async function loadSkinAssets(skin) {
   ]);
   return {
     image,
-    sprites: { front: image, left: leftImage, right: rightImage },
+    sprites: { front: image, left: leftImage, right: rightImage, leftBody: leftBodyImage, rightBody: rightBodyImage },
     cutins: Object.fromEntries(cutinEntries),
   };
 }

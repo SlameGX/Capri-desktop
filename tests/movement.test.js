@@ -149,6 +149,16 @@ test('Capri: walking and wall climbing state machine and physics', async () => {
     resolveAnglePose({ hasLeft: true, hasRight: false, facing: -1, stance: 'walk' }),
     { angle: 'left', flipX: -1 },
   );
+  // Falling / airborne glide always stays front-facing even with horizontal velocity
+  assert.deepEqual(
+    resolveAnglePose({ hasLeft: true, hasRight: true, facing: 1, stance: 'fall', vx: 450, actDirectional: true }),
+    { angle: 'front', flipX: 1 },
+  );
+  // Wall hang stays front-facing holding the monitor wall with the wall-side arm
+  assert.deepEqual(
+    resolveAnglePose({ hasLeft: true, hasRight: true, facing: -1, stance: 'wall_hang' }),
+    { angle: 'front', flipX: 1 },
+  );
 
   const mockRoot = { style: {} };
   const mockCanvas = {
@@ -227,6 +237,18 @@ test('Capri: walking and wall climbing state machine and physics', async () => {
   capri.updateClimb(t);
   assert.equal(capri.stance, 'wall_hang', 'capri perches on wall in wall_hang stance');
   assert.equal(capri.climbState, null);
+  capri.drawFrame(t);
+  assert.equal(capri.activeAngle, 'front');
+  assert.ok(capri.p.armL > 0.8 && capri.p.armR < 0, 'left wall_hang grips monitor wall with left arm');
+  // Multi-angle skin on right wall stays front-facing and grips with right arm
+  capri.sprites = { front: mockImage, left: mockImage, right: mockImage };
+  capri.hangOnWall('right');
+  capri.drawFrame(t + 20);
+  assert.equal(capri.activeAngle, 'front');
+  assert.equal(capri.flipX, 1);
+  assert.ok(capri.p.armR > 0.8 && capri.p.armL < 0, 'right multi-angle wall_hang grips monitor wall with right arm');
+  capri.sprites = { front: mockImage, left: null, right: null };
+  capri.hangOnWall('left');
 
   // 4. Test wall leap pushes off with fling physics
   let flingCalled = false;

@@ -191,12 +191,19 @@ vec2 armRight(vec2 q) { return stretchArm(mirrorArm(rot(q, SHOULDER_R, uArmR)), 
 
 bool legsRigged() { return uSit > 0.0 || uKickL != 0.0 || uKickR != 0.0; }
 
+vec2 capriLegCoords(vec2 q, float kneeX, float kneeY, float kick, float sideSign) {
+  float climbW = (uSit > 0.02 && uSit < 0.35) ? smoothstep(0.16, 0.21, uSit) : 0.0;
+  float ang = kick * mix(1.0, 0.24, climbW);
+  float lift = max(0.0, kick) * climbW * (KNEE - HIP) * 0.44;
+  return unsit(rot(q + vec2(0.0, lift), vec2(kneeX, kneeY), sideSign * ang));
+}
+
 vec4 torso(vec2 q) {
   if (!legsRigged()) return (uHasArms > 0.5 && armL(q) > 0.0) ? vec4(0.0) : cel(q);
   float kneeY = HIP + (KNEE - HIP) * thighScale();
   vec2 qB = unsit(q);
-  vec2 qL = unsit(rot(q, vec2(KNEE_LX, kneeY), -uKickL));
-  vec2 qR = unsit(rot(q, vec2(KNEE_RX, kneeY), uKickR));
+  vec2 qL = capriLegCoords(q, KNEE_LX, kneeY, uKickL, -1.0);
+  vec2 qR = capriLegCoords(q, KNEE_RX, kneeY, uKickR, 1.0);
   float maskA = uHasArms > 0.5 ? armL(qB) : 0.0;
   vec4 b = legL(qB) + legR(qB) + maskA > 0.0 ? vec4(0.0) : cel(qB);
   vec4 l = legL(qL) > 0.0 ? cel(qL) : vec4(0.0);
@@ -252,8 +259,8 @@ float rigAlpha(vec2 q) {
   } else {
     float kneeY = HIP + (KNEE - HIP) * thighScale();
     vec2 qB = unsit(bq);
-    vec2 qL = unsit(rot(bq, vec2(KNEE_LX, kneeY), -uKickL));
-    vec2 qR = unsit(rot(bq, vec2(KNEE_RX, kneeY), uKickR));
+    vec2 qL = capriLegCoords(bq, KNEE_LX, kneeY, uKickL, -1.0);
+    vec2 qR = capriLegCoords(bq, KNEE_RX, kneeY, uKickR, 1.0);
     float maskA = uHasArms > 0.5 ? armL(qB) : 0.0;
     float aB = legL(qB) + legR(qB) + maskA > 0.0 ? 0.0 : tex(qB).a;
     float aL = legL(qL) > 0.0 ? tex(qL).a : 0.0;
@@ -406,6 +413,9 @@ void main() {
 
 // Shared GLSL helpers for Parametric 2D Skeleton shaders (front & side kept separate so ANGLE/D3D11 compiles in <30ms)
 const RIGGED_COMMON = SHARED_HELPERS + `
+uniform sampler2D uBodyTex;
+uniform vec4 uBodyFit;
+uniform float uHasBodyTex;
 uniform vec2 uRigFace;
 uniform vec2 uRigNeck;
 uniform vec2 uRigShoulderL;
@@ -448,7 +458,7 @@ vec3 applyGradeSparkle(vec3 premul, float a, vec2 s) {
   return rgb * a;
 }
 
-float armMaskSeg(vec2 s, vec2 a, vec2 b, float rA, float rB, float startOff, float extEnd) {
+float armMaskSeg(vec2 s, vec2 a, vec2 b, float rA, float rB, float startOff, float extEnd, float padR) {
   vec2 ab = b - a;
   float len = length(ab);
   if (len < 4.0) return 0.0;
@@ -462,26 +472,26 @@ float armMaskSeg(vec2 s, vec2 a, vec2 b, float rA, float rB, float startOff, flo
   float endFade = 1.0 - smoothstep(extEnd * len, (extEnd + 0.18) * len, along);
   if (startFade <= 0.0 || endFade <= 0.0) return 0.0;
   float perp = length(v - dir * clamp(along, 0.0, len * extEnd));
-  float rad = mix(rA, rB, t);
+  float rad = mix(rA, rB, t) + padR * smoothstep(0.0, max(4.0, rA * 0.5), along);
   return (1.0 - smoothstep(max(0.8, rad - 1.4), rad + 1.4, perp)) * startFade * endFade;
 }
 
 float armMaskDraw(vec2 s, vec2 sh, vec2 el, vec2 ha, float sideSign) {
   float rS = uRigArmRadii.x;
-  float shCap = 1.0 - smoothstep(max(0.8, rS - 1.4), rS + 1.4, length(s - sh));
+  float shCap = 1.0 - smoothstep(max(0.8, rS - 2.6), rS + 2.6, length(s - sh));
   float cap = max(
     shCap,
     max(
-      armMaskSeg(s, sh, el, rS, uRigArmRadii.y, -rS * 0.5, 1.04),
-      armMaskSeg(s, el, ha, uRigArmRadii.y, uRigArmRadii.z, -uRigArmRadii.y * 0.45, 1.16)
+      armMaskSeg(s, sh, el, rS, uRigArmRadii.y, -rS * 0.5, 1.04, 0.0),
+      armMaskSeg(s, el, ha, uRigArmRadii.y, uRigArmRadii.z, -uRigArmRadii.y * 0.45, 1.16, 0.0)
     )
   );
   if (cap <= 0.0) return 0.0;
   if (sideSign != 0.0) {
-    float innerLimit = sh.x - sideSign * (rS * 0.30);
+    float innerLimit = sh.x - sideSign * (rS * 0.40);
     float sideFade = sideSign < 0.0
-      ? 1.0 - smoothstep(innerLimit - 2.0, innerLimit + 2.0, s.x)
-      : smoothstep(innerLimit - 2.0, innerLimit + 2.0, s.x);
+      ? 1.0 - smoothstep(innerLimit - 4.0, innerLimit + 4.0, s.x)
+      : smoothstep(innerLimit - 4.0, innerLimit + 4.0, s.x);
     cap *= sideFade;
   }
   return cap;
@@ -489,16 +499,23 @@ float armMaskDraw(vec2 s, vec2 sh, vec2 el, vec2 ha, float sideSign) {
 
 float armMaskErase(vec2 s, vec2 sh, vec2 el, vec2 ha, float sideSign) {
   float rS = uRigArmRadii.x;
+  float isSide = sideSign == 0.0 ? 1.0 : 0.0;
+  float padR = isSide * 5.0;
+  float startOff = isSide > 0.5 ? rS * 0.22 : rS * 0.28;
   float cap = max(
-    armMaskSeg(s, sh, el, rS, uRigArmRadii.y, rS * 0.18, 1.04),
-    armMaskSeg(s, el, ha, uRigArmRadii.y, uRigArmRadii.z, -uRigArmRadii.y * 0.45, 1.16)
+    armMaskSeg(s, sh, el, rS, uRigArmRadii.y, startOff, 1.04, padR),
+    armMaskSeg(s, el, ha, uRigArmRadii.y, uRigArmRadii.z, -uRigArmRadii.y * 0.45, 1.22, padR)
   );
   if (cap <= 0.0) return 0.0;
   float alongUpper = dot(s - sh, normalize(el - sh + vec2(1e-4, 0.0)));
+  float topProtEdge0 = isSide > 0.5 ? sh.y - rS * 0.65 : sh.y - rS * 0.45;
+  float topProtEdge1 = isSide > 0.5 ? sh.y - rS * 0.05 : sh.y + rS * 0.15;
+  float topStart = isSide > 0.5 ? 0.0 : rS * 0.5;
+  float topEnd = isSide > 0.5 ? rS * 0.35 : rS * 1.6;
   float topProtect = mix(
-    smoothstep(sh.y - rS * 0.45, sh.y + rS * 0.15, s.y),
+    smoothstep(topProtEdge0, topProtEdge1, s.y),
     1.0,
-    smoothstep(rS * 0.5, rS * 1.6, alongUpper)
+    smoothstep(topStart, topEnd, alongUpper)
   );
   cap *= topProtect;
   if (sideSign != 0.0) {
@@ -527,12 +544,45 @@ vec2 bendForearm(vec2 q, vec2 el, vec2 ha, float bendAng) {
   return rot(q, el, bendAng * foreW);
 }
 
-vec2 armSidePos(vec2 q, vec2 sh, vec2 el, vec2 ha, float uArmAng, float restAng, float longK, float dirSign) {
-  float a = uArmAng + restAng;
-  vec2 q1 = stretchSeg(rot(q, sh, -dirSign * a), sh, ha, longK);
+float climbFactor() {
+  return (uSit > 0.02 && uSit < 0.35) ? smoothstep(0.16, 0.21, uSit) : 0.0;
+}
+
+float liftArm(float uArmAng, float restAng) {
+  float k = max(0.92, -restAng * 0.80);
+  float lift = (restAng < -0.5 && uArmAng > 0.35) ? (uArmAng - 0.35) * k : 0.0;
+  return uArmAng + lift + restAng;
+}
+
+float armBendFor(float uArmAng, float restAng) {
   float restBend = restAng < -0.1 ? 0.16 : 0.0;
-  float bend = clamp(uArmAng * 0.42 + restBend, -0.14, 0.55);
-  return bendForearm(q1, el, ha, -dirSign * bend);
+  float walkBend = clamp(uArmAng * 0.42 + restBend, -0.14, 0.55);
+  float climbW = climbFactor();
+  if (climbW <= 0.001) return walkBend;
+  if (abs(uRigProfile) > 0.5) {
+    float pullFlex = smoothstep(-0.10, 0.38, uArmAng) * (1.0 - smoothstep(0.76, 1.26, uArmAng) * 0.92);
+    float climbBend = mix(0.14, 1.22, pullFlex);
+    return mix(walkBend, climbBend, climbW);
+  }
+  float frontPull = smoothstep(0.0, 0.55, uArmAng) * (1.0 - smoothstep(0.95, 1.45, uArmAng) * 0.55);
+  return mix(walkBend, mix(0.18, 0.52, frontPull), climbW);
+}
+
+vec2 armSidePos(vec2 q, vec2 sh, vec2 el, vec2 ha, float uArmAng, float restAng, float longK, float dirSign) {
+  float a = liftArm(uArmAng, restAng);
+  vec2 q1 = stretchSeg(rot(q, sh, -dirSign * a), sh, ha, longK);
+  return bendForearm(q1, el, ha, -dirSign * armBendFor(uArmAng, restAng));
+}
+
+vec2 armSideSkin(vec2 q, vec2 sh, vec2 el, vec2 ha, float uArmAng, float restAng, float longK, float dirSign) {
+  float a = liftArm(uArmAng, restAng);
+  vec2 restDir = normalize(ha - sh + vec2(1e-4, 0.0));
+  vec2 armDirNow = rot(restDir, vec2(0.0), dirSign * a);
+  float rS = uRigArmRadii.x;
+  float alongNow = dot(q - sh, armDirNow);
+  float shW = smoothstep(-rS * 0.70, rS * 1.45, alongNow);
+  vec2 q1 = stretchSeg(rot(q, sh, -dirSign * a * shW), sh, ha, longK);
+  return bendForearm(q1, el, ha, -dirSign * armBendFor(uArmAng, restAng));
 }
 
 float thighScale() { return mix(1.0, 0.36, uSit); }
@@ -573,8 +623,8 @@ void main() {
   float a = c.a;
 
   if (uSplit > 0.0) {
-    vec4 cr = sampleRigged(bendRig(q + vec2(uSplit, 0.0)));
-    vec4 cb = sampleRigged(bendRig(q - vec2(uSplit, uSplit * 0.3)));
+    vec4 cr = rigSplitSample(q + vec2(uSplit, 0.0));
+    vec4 cb = rigSplitSample(q - vec2(uSplit, uSplit * 0.3));
     col = vec3(cr.r, col.g, cb.b);
     a = max(a, max(cr.a, cb.a));
   }
@@ -582,7 +632,7 @@ void main() {
   if (uSmear != vec2(0.0)) {
     float hw = smoothstep(uRigNeck.y + 18.0, uRigNeck.y - 16.0, q.y);
     for (int i = 1; i <= 2; i++) {
-      vec4 m = sampleRigged(bendRig(q - uSmear * hw * float(i) * 0.5));
+      vec4 m = rigSplitSample(q - uSmear * hw * float(i) * 0.5);
       col += m.rgb * (1.0 - a);
       a += m.a * (1.0 - a);
     }
@@ -645,19 +695,24 @@ vec2 bendFoot(vec2 q, vec2 ankle, float ang) {
 float legLMask(vec2 s) { return step(kneeLY() - 6.0, s.y) * (1.0 - step(legSplitAt(s.y), s.x)); }
 float legRMask(vec2 s) { return step(kneeRY() - 6.0, s.y) * step(legSplitAt(s.y), s.x); }
 
+vec2 frontLegCoords(vec2 q, vec2 knee, vec2 ankle, float kneeY, float kick, float sideSign, float climbW) {
+  float ang = kick * mix(1.0, 0.24, climbW);
+  float lift = max(0.0, kick) * climbW * max(12.0, kneeY - uRigHipY) * 0.44;
+  return unsitRig(bendFoot(rot(q + vec2(0.0, lift), vec2(knee.x, kneeY), sideSign * ang), ankle, -sideSign * ang * 0.35));
+}
+
 vec4 torsoRig(vec2 q, bool hideArms) {
-  if (!legsActive()) {
-    float maskA = hideArms ? armMaskAll(q) : 0.0;
-    float erase = smoothstep(0.04, 0.45, maskA);
-    return erase >= 0.999 ? vec4(0.0) : sampleRigged(q) * (1.0 - erase);
-  }
-  float kLY = uRigHipY + (kneeLY() - uRigHipY) * thighScale();
-  float kRY = uRigHipY + (kneeRY() - uRigHipY) * thighScale();
   vec2 qB = unsitRig(q);
-  vec2 qL = unsitRig(bendFoot(rot(q, vec2(uRigKneeL.x, kLY), -uKickL), uRigAnkleL, uKickL * 0.35));
-  vec2 qR = unsitRig(bendFoot(rot(q, vec2(uRigKneeR.x, kRY), uKickR), uRigAnkleR, -uKickR * 0.35));
   float maskA = hideArms ? armMaskAll(qB) : 0.0;
   float erase = smoothstep(0.04, 0.45, maskA);
+  if (!legsActive()) {
+    return erase >= 0.999 ? vec4(0.0) : sampleRigged(qB) * (1.0 - erase);
+  }
+  float climbW = climbFactor();
+  float kLY = uRigHipY + (kneeLY() - uRigHipY) * thighScale();
+  float kRY = uRigHipY + (kneeRY() - uRigHipY) * thighScale();
+  vec2 qL = frontLegCoords(q, uRigKneeL, uRigAnkleL, kLY, uKickL, -1.0, climbW);
+  vec2 qR = frontLegCoords(q, uRigKneeR, uRigAnkleR, kRY, uKickR, 1.0, climbW);
   vec4 b = (legLMask(qB) + legRMask(qB) > 0.0 || erase >= 0.999) ? vec4(0.0) : sampleRigged(qB) * (1.0 - erase);
   vec4 l = legLMask(qL) > 0.0 ? sampleRigged(qL) : vec4(0.0);
   vec4 r = legRMask(qR) > 0.0 ? sampleRigged(qR) : vec4(0.0);
@@ -671,25 +726,67 @@ vec4 rigChar(vec2 q) {
   if (!moveArms) return b;
   vec2 qL = armSidePos(q, uRigShoulderL, uRigElbowL, uRigHandL, uArmL, uRigArmRest.x, uLongL, 1.0);
   vec2 qR = armSidePos(q, uRigShoulderR, uRigElbowR, uRigHandR, uArmR, uRigArmRest.y, uLongR, -1.0);
+  vec2 sL = armSideSkin(q, uRigShoulderL, uRigElbowL, uRigHandL, uArmL, uRigArmRest.x, uLongL, 1.0);
+  vec2 sR = armSideSkin(q, uRigShoulderR, uRigElbowR, uRigHandR, uArmR, uRigArmRest.y, uLongR, -1.0);
   float mL = armMaskDraw(qL, uRigShoulderL, uRigElbowL, uRigHandL, -1.0);
   float mR = armMaskDraw(qR, uRigShoulderR, uRigElbowR, uRigHandR, 1.0);
-  vec4 l = mL > 0.05 ? sampleRigged(qL) * mL : vec4(0.0);
-  vec4 r = mR > 0.05 ? sampleRigged(qR) * mR : vec4(0.0);
+  vec4 l = mL > 0.05 ? sampleRigged(sL) * mL : vec4(0.0);
+  vec4 r = mR > 0.05 ? sampleRigged(sR) * mR : vec4(0.0);
   vec4 arms = l + r * (1.0 - l.a);
-  bool joint = distance(q, uRigShoulderL) < max(8.0, uRigArmRadii.x * 0.72)
-            || distance(q, uRigShoulderR) < max(8.0, uRigArmRadii.x * 0.72);
-  if (joint) return b + arms * (1.0 - b.a);
-  return arms + b * (1.0 - arms.a);
+  float jD = min(distance(q, uRigShoulderL), distance(q, uRigShoulderR));
+  float jointW = 1.0 - smoothstep(max(4.0, uRigArmRadii.x * 0.42), max(10.0, uRigArmRadii.x * 1.02), jD);
+  vec4 armsOver = arms + b * (1.0 - arms.a);
+  vec4 bodyOver = b + arms * (1.0 - b.a);
+  return mix(armsOver, bodyOver, jointW);
 }
 
 float rigCharAlpha(vec2 q) {
-  return tex(bendRig(q)).a;
+  vec2 bq = bendRig(q);
+  bool moveArms = armsActive();
+  vec2 qB = unsitRig(bq);
+  float erase = moveArms ? smoothstep(0.04, 0.45, armMaskAll(qB)) : 0.0;
+  float ba = 0.0;
+  if (!legsActive()) {
+    ba = erase >= 0.999 ? 0.0 : tex(qB).a * (1.0 - erase);
+  } else {
+    float climbW = climbFactor();
+    float kLY = uRigHipY + (kneeLY() - uRigHipY) * thighScale();
+    float kRY = uRigHipY + (kneeRY() - uRigHipY) * thighScale();
+    vec2 qL = frontLegCoords(bq, uRigKneeL, uRigAnkleL, kLY, uKickL, -1.0, climbW);
+    vec2 qR = frontLegCoords(bq, uRigKneeR, uRigAnkleR, kRY, uKickR, 1.0, climbW);
+    float aB = (legLMask(qB) + legRMask(qB) > 0.0 || erase >= 0.999) ? 0.0 : tex(qB).a * (1.0 - erase);
+    ba = max(aB, max(legLMask(qL) * tex(qL).a, legRMask(qR) * tex(qR).a));
+  }
+  if (!moveArms) return ba;
+  vec2 qL = armSidePos(q, uRigShoulderL, uRigElbowL, uRigHandL, uArmL, uRigArmRest.x, uLongL, 1.0);
+  vec2 qR = armSidePos(q, uRigShoulderR, uRigElbowR, uRigHandR, uArmR, uRigArmRest.y, uLongR, -1.0);
+  return max(ba, max(armMaskDraw(qL, uRigShoulderL, uRigElbowL, uRigHandL, -1.0) * tex(qL).a,
+                     armMaskDraw(qR, uRigShoulderR, uRigElbowR, uRigHandR, 1.0) * tex(qR).a));
+}
+
+vec4 rigSplitSample(vec2 q) {
+  vec2 bq = bendRig(q);
+  float e = armsActive() ? smoothstep(0.04, 0.45, armMaskAll(bq)) : 0.0;
+  return e >= 0.999 ? vec4(0.0) : sampleRigged(bq) * (1.0 - e);
 }` + RIGGED_MAIN;
 
 // Lean side-profile shader: expects active side joints in *L uniforms and uRigProfile = +1 (left) or -1 (right)
 const FRAG_RIGGED_SIDE = RIGGED_COMMON + `
+vec4 texBody(vec2 p) {
+  if (uHasBodyTex < 0.5) return tex(p);
+  vec2 uv = (p - uBodyFit.xy) / uBodyFit.zw;
+  if (uv.x < 0.0 || uv.y < 0.0 || uv.x > 1.0 || uv.y > 1.0) return vec4(0.0);
+  return texture2D(uBodyTex, uv);
+}
+
+vec4 sampleBody(vec2 s) {
+  vec4 c = texBody(s);
+  return vec4(c.rgb * c.a, c.a);
+}
+
 float kneeSY() { return max(uRigHipY + 14.0, uRigKneeL.y); }
-bool sideWalk() { return uSit <= 0.01 && (uKickL != 0.0 || uKickR != 0.0); }
+bool sideWalk() { return uSit < 0.35 && (uKickL != 0.0 || uKickR != 0.0); }
+bool sideMoveArms() { return armsActive() || uHasBodyTex > 0.5; }
 
 vec2 unsitSide(vec2 q) {
   if (uSit <= 0.0 || q.y <= uRigHipY) return q;
@@ -711,26 +808,35 @@ vec2 sideLegCoords(vec2 q, float ky, float thighAng, float kneeAng) {
   return rot(q2, vec2(uRigAnkleL.x, ay), uRigProfile * (thighAng + kneeAng * 0.5) * 0.35 * fW);
 }
 
+vec2 sideLegCoordsFor(vec2 bq, float ky, float k, float climbW) {
+  float walkThigh = k * 1.15;
+  float walkKnee = -max(0.0, -k * 0.8 + 0.14);
+  float climbThigh = mix(-0.08, 1.02, smoothstep(-0.15, 0.65, k));
+  float climbKnee = -mix(0.12, 1.06, smoothstep(-0.08, 0.62, k));
+  return sideLegCoords(bq, ky, mix(walkThigh, climbThigh, climbW), mix(walkKnee, climbKnee, climbW));
+}
+
 vec4 torsoSide(vec2 bq, bool moveArms) {
   vec2 qB = unsitSide(bq);
-  float maskA = moveArms ? armMaskErase(qB, uRigShoulderL, uRigElbowL, uRigHandL, 0.0) : 0.0;
+  float maskA = (moveArms && uHasBodyTex < 0.5) ? armMaskErase(qB, uRigShoulderL, uRigElbowL, uRigHandL, 0.0) : 0.0;
   float armErase = smoothstep(0.04, 0.45, maskA);
   if (!legsActive()) {
-    return armErase >= 0.999 ? vec4(0.0) : sampleRigged(qB) * (1.0 - armErase);
+    return armErase >= 0.999 ? vec4(0.0) : sampleBody(qB) * (1.0 - armErase);
   }
   float ky = kneeSY();
   if (sideWalk()) {
+    float climbW = climbFactor();
     float kNear = uRigProfile > 0.0 ? uKickL : uKickR;
     float kFar = uRigProfile > 0.0 ? uKickR : uKickL;
-    vec2 qNear = sideLegCoords(bq, ky, kNear * 1.15, -max(0.0, -kNear * 0.8 + 0.14));
-    vec2 qFar = sideLegCoords(bq, ky, kFar * 1.15, -max(0.0, -kFar * 0.8 + 0.14));
+    vec2 qNear = sideLegCoordsFor(bq, ky, kNear, climbW);
+    vec2 qFar = sideLegCoordsFor(bq, ky, kFar, climbW);
     float mNear = smoothstep(uRigHipY - 3.0, uRigHipY + 4.0, qNear.y);
     float mFar = smoothstep(uRigHipY - 3.0, uRigHipY + 4.0, qFar.y);
-    vec4 lNear = mNear > 0.02 ? sampleRigged(qNear) * mNear : vec4(0.0);
-    vec4 lFar = mFar > 0.02 ? sampleRigged(qFar) * mFar : vec4(0.0);
+    vec4 lNear = mNear > 0.02 ? sampleBody(qNear) * mNear : vec4(0.0);
+    vec4 lFar = mFar > 0.02 ? sampleBody(qFar) * mFar : vec4(0.0);
     lFar.rgb *= 0.76;
     float erase = max(armErase, smoothstep(uRigHipY - 1.0, uRigHipY + 7.0, bq.y));
-    vec4 b = erase >= 0.999 ? vec4(0.0) : sampleRigged(bq) * (1.0 - erase);
+    vec4 b = erase >= 0.999 ? vec4(0.0) : sampleBody(bq) * (1.0 - erase);
     vec4 bodyAndFar = b + lFar * (1.0 - b.a);
     return bq.y < uRigHipY + 4.0
       ? bodyAndFar + lNear * (1.0 - bodyAndFar.a)
@@ -739,13 +845,13 @@ vec4 torsoSide(vec2 bq, bool moveArms) {
   float kY = uRigHipY + (ky - uRigHipY) * thighScale();
   float kSit = uRigProfile > 0.0 ? (uKickL - uKickR) * 0.65 : (uKickR - uKickL) * 0.65;
   vec2 qL = unsitSide(rot(bq, vec2(uRigKneeL.x, kY), kSit));
-  vec4 b = (step(ky - 6.0, qB.y) > 0.0 || armErase >= 0.999) ? vec4(0.0) : sampleRigged(qB) * (1.0 - armErase);
-  vec4 l = step(ky - 6.0, qL.y) > 0.0 ? sampleRigged(qL) : vec4(0.0);
+  vec4 b = (step(ky - 6.0, qB.y) > 0.0 || armErase >= 0.999) ? vec4(0.0) : sampleBody(qB) * (1.0 - armErase);
+  vec4 l = step(ky - 6.0, qL.y) > 0.0 ? sampleBody(qL) : vec4(0.0);
   return l + b * (1.0 - l.a);
 }
 
 vec4 rigChar(vec2 q) {
-  bool moveArms = armsActive();
+  bool moveArms = sideMoveArms();
   vec4 res = torsoSide(bendRig(q), moveArms);
   if (!moveArms) return res;
   float nearAng = uRigProfile > 0.0 ? uArmL : uArmR;
@@ -754,20 +860,64 @@ vec4 rigChar(vec2 q) {
   float farLong = uRigProfile > 0.0 ? uLongR : uLongL;
   if (abs(uArmL - uArmR) > 0.02) {
     vec2 qFar = armSidePos(q, uRigShoulderL, uRigElbowL, uRigHandL, farAng, uRigArmRest.x, farLong, uRigProfile);
+    vec2 sFar = armSideSkin(q, uRigShoulderL, uRigElbowL, uRigHandL, farAng, uRigArmRest.x, farLong, uRigProfile);
     float mFar = armMaskDraw(qFar, uRigShoulderL, uRigElbowL, uRigHandL, 0.0);
-    vec4 armFar = mFar > 0.05 ? sampleRigged(qFar) * mFar : vec4(0.0);
+    vec4 armFar = mFar > 0.05 ? sampleRigged(sFar) * mFar : vec4(0.0);
     armFar.rgb *= 0.76;
     res = res + armFar * (1.0 - res.a);
   }
   vec2 qNear = armSidePos(q, uRigShoulderL, uRigElbowL, uRigHandL, nearAng, uRigArmRest.x, nearLong, uRigProfile);
+  vec2 sNear = armSideSkin(q, uRigShoulderL, uRigElbowL, uRigHandL, nearAng, uRigArmRest.x, nearLong, uRigProfile);
   float mNear = armMaskDraw(qNear, uRigShoulderL, uRigElbowL, uRigHandL, 0.0);
-  vec4 armNear = mNear > 0.05 ? sampleRigged(qNear) * mNear : vec4(0.0);
-  bool joint = distance(q, uRigShoulderL) < max(8.0, uRigArmRadii.x * 0.72);
-  return joint ? res + armNear * (1.0 - res.a) : armNear + res * (1.0 - armNear.a);
+  vec4 armNear = mNear > 0.05 ? sampleRigged(sNear) * mNear : vec4(0.0);
+  return armNear + res * (1.0 - armNear.a);
 }
 
 float rigCharAlpha(vec2 q) {
-  return tex(bendRig(q)).a;
+  vec2 bq = bendRig(q);
+  bool moveArms = sideMoveArms();
+  vec2 qB = unsitSide(bq);
+  float erase = (moveArms && uHasBodyTex < 0.5) ? smoothstep(0.04, 0.45, armMaskErase(qB, uRigShoulderL, uRigElbowL, uRigHandL, 0.0)) : 0.0;
+  float ba = 0.0;
+  if (!legsActive()) {
+    ba = erase >= 0.999 ? 0.0 : texBody(qB).a * (1.0 - erase);
+  } else if (sideWalk()) {
+    float climbW = climbFactor();
+    float ky = kneeSY();
+    float kNear = uRigProfile > 0.0 ? uKickL : uKickR;
+    float kFar = uRigProfile > 0.0 ? uKickR : uKickL;
+    vec2 qNear = sideLegCoordsFor(bq, ky, kNear, climbW);
+    vec2 qFar = sideLegCoordsFor(bq, ky, kFar, climbW);
+    float legE = max(erase, smoothstep(uRigHipY - 1.0, uRigHipY + 7.0, bq.y));
+    float aB = legE >= 0.999 ? 0.0 : texBody(bq).a * (1.0 - legE);
+    ba = max(aB, max(smoothstep(uRigHipY - 3.0, uRigHipY + 4.0, qNear.y) * texBody(qNear).a,
+                     smoothstep(uRigHipY - 3.0, uRigHipY + 4.0, qFar.y) * texBody(qFar).a));
+  } else {
+    float ky = kneeSY();
+    float kY = uRigHipY + (ky - uRigHipY) * thighScale();
+    float kSit = uRigProfile > 0.0 ? (uKickL - uKickR) * 0.65 : (uKickR - uKickL) * 0.65;
+    vec2 qL = unsitSide(rot(bq, vec2(uRigKneeL.x, kY), kSit));
+    float aB = (step(ky - 6.0, qB.y) > 0.0 || erase >= 0.999) ? 0.0 : texBody(qB).a * (1.0 - erase);
+    ba = max(aB, step(ky - 6.0, qL.y) * texBody(qL).a);
+  }
+  if (!moveArms) return ba;
+  float nearAng = uRigProfile > 0.0 ? uArmL : uArmR;
+  float nearLong = uRigProfile > 0.0 ? uLongL : uLongR;
+  vec2 qNear = armSidePos(q, uRigShoulderL, uRigElbowL, uRigHandL, nearAng, uRigArmRest.x, nearLong, uRigProfile);
+  float aa = armMaskDraw(qNear, uRigShoulderL, uRigElbowL, uRigHandL, 0.0) * tex(qNear).a;
+  if (abs(uArmL - uArmR) > 0.02) {
+    float farAng = uRigProfile > 0.0 ? uArmR : uArmL;
+    float farLong = uRigProfile > 0.0 ? uLongR : uLongL;
+    vec2 qFar = armSidePos(q, uRigShoulderL, uRigElbowL, uRigHandL, farAng, uRigArmRest.x, farLong, uRigProfile);
+    aa = max(aa, armMaskDraw(qFar, uRigShoulderL, uRigElbowL, uRigHandL, 0.0) * tex(qFar).a);
+  }
+  return max(ba, aa);
+}
+
+vec4 rigSplitSample(vec2 q) {
+  vec2 bq = bendRig(q);
+  float e = (sideMoveArms() && uHasBodyTex < 0.5) ? smoothstep(0.04, 0.45, armMaskErase(bq, uRigShoulderL, uRigElbowL, uRigHandL, 0.0)) : 0.0;
+  return e >= 0.999 ? vec4(0.0) : sampleBody(bq) * (1.0 - e);
 }` + RIGGED_MAIN;
 
 const UNIFORMS = [
@@ -778,10 +928,11 @@ const UNIFORMS = [
   'uSplit', 'uCollapse', 'uDissolve', 'uSparkle', 'uGrade', 'uSil', 'uMisreg', 'uRim', 'uAlpha', 'uPx',
   'uRigFace', 'uRigNeck', 'uRigShoulderL', 'uRigElbowL', 'uRigHandL', 'uRigShoulderR', 'uRigElbowR', 'uRigHandR',
   'uRigArmRadii', 'uRigArmRest', 'uRigHipY', 'uRigLegSplitX', 'uRigKneeL', 'uRigAnkleL', 'uRigKneeR', 'uRigAnkleR', 'uRigProfile',
+  'uBodyTex', 'uBodyFit', 'uHasBodyTex',
 ];
 
 export const SPRITE = {
-  width: 240, height: 420, pad: 56,
+  width: 240, height: 420, pad: 84,
   head: { x: 116, y: 132 },
   feet: { x: 128, y: 418 },
   hip: 232,
@@ -796,11 +947,92 @@ export const SPRITE = {
   },
 };
 
+const TARGET_CHAR_HEIGHT = 396;
+const opaqueBoundsCache = new WeakMap();
+
+export function computeBoundsFromRgba(data, width, height) {
+  let minX = width;
+  let minY = height;
+  let maxX = -1;
+  let maxY = -1;
+  const mids = [];
+  for (let y = 0; y < height; y++) {
+    let rMin = width;
+    let rMax = -1;
+    for (let x = 0; x < width; x++) {
+      if (data[(y * width + x) * 4 + 3] > 20) {
+        if (x < rMin) rMin = x;
+        if (x > rMax) rMax = x;
+      }
+    }
+    if (rMax >= rMin) {
+      if (rMin < minX) minX = rMin;
+      if (rMax > maxX) maxX = rMax;
+      if (y < minY) minY = y;
+      if (y > maxY) maxY = y;
+      mids.push((rMin + rMax + 1) * 0.5 / width);
+    }
+  }
+  if (maxX < minX || maxY < minY) return null;
+  mids.sort((a, b) => a - b);
+  const spineX = mids.length ? mids[Math.floor(mids.length * 0.5)] : (minX + maxX + 1) * 0.5 / width;
+  return {
+    minX: minX / width,
+    maxX: (maxX + 1) / width,
+    minY: minY / height,
+    maxY: (maxY + 1) / height,
+    spineX,
+  };
+}
+
+function getOpaqueBounds(image) {
+  if (!image || typeof document === 'undefined') return null;
+  const isImgEl = typeof HTMLImageElement !== 'undefined' && image instanceof HTMLImageElement;
+  if (isImgEl) {
+    if (!image.complete || !image.naturalWidth) return null;
+    if (opaqueBoundsCache.has(image)) return opaqueBoundsCache.get(image);
+  }
+  const iw = image.naturalWidth || image.width || 0;
+  const ih = image.naturalHeight || image.height || 0;
+  if (iw < 4 || ih < 4) return null;
+  try {
+    const scale = Math.min(1, 160 / Math.max(iw, ih));
+    const w = Math.max(8, Math.round(iw * scale));
+    const h = Math.max(8, Math.round(ih * scale));
+    const c = document.createElement('canvas');
+    c.width = w;
+    c.height = h;
+    const ctx = c.getContext('2d', { willReadFrequently: true });
+    ctx.clearRect(0, 0, w, h);
+    ctx.drawImage(image, 0, 0, w, h);
+    const { data } = ctx.getImageData(0, 0, w, h);
+    const bounds = computeBoundsFromRgba(data, w, h);
+    if (isImgEl && bounds) opaqueBoundsCache.set(image, bounds);
+    return bounds;
+  } catch {
+    return null;
+  }
+}
+
 export function computeSpriteFit(image, rigMode = 'capri') {
   const iw = image?.naturalWidth || image?.width || SPRITE.width;
   const ih = image?.naturalHeight || image?.height || SPRITE.height;
   if (rigMode !== 'custom' && rigMode !== 'rigged' && iw <= SPRITE.width && ih === SPRITE.height) {
     return { ox: 0, oy: 0, sw: iw, sh: ih };
+  }
+  if (rigMode === 'custom' || rigMode === 'rigged') {
+    const b = getOpaqueBounds(image);
+    if (b) {
+      const charW = Math.max(8, iw * (b.maxX - b.minX));
+      const charH = Math.max(8, ih * (b.maxY - b.minY));
+      const maxOpaqueW = SPRITE.width + SPRITE.pad * 3.5; // keep humanoid height uniform even for wide outstretched T-Pose arms
+      const scale = Math.min(TARGET_CHAR_HEIGHT / charH, maxOpaqueW / charW);
+      const sw = iw * scale;
+      const sh = ih * scale;
+      const ox = SPRITE.width * 0.5 - b.spineX * sw;
+      const oy = SPRITE.feet.y - b.maxY * sh;
+      return { ox, oy, sw, sh };
+    }
   }
   const scale = Math.min(SPRITE.width / iw, (SPRITE.height - 6) / ih);
   const sw = iw * scale;
@@ -816,9 +1048,11 @@ export function normalizeSpritesInput(imageOrSprites) {
       front: imageOrSprites.front,
       left: imageOrSprites.left || null,
       right: imageOrSprites.right || null,
+      leftBody: imageOrSprites.leftBody || null,
+      rightBody: imageOrSprites.rightBody || null,
     };
   }
-  return { front: imageOrSprites, left: null, right: null };
+  return { front: imageOrSprites, left: null, right: null, leftBody: null, rightBody: null };
 }
 
 export class SpriteRenderer {
@@ -850,6 +1084,8 @@ export class SpriteRenderer {
       front: computeSpriteFit(this.sprites.front, mode),
       left: this.sprites.left ? computeSpriteFit(this.sprites.left, mode) : null,
       right: this.sprites.right ? computeSpriteFit(this.sprites.right, mode) : null,
+      leftBody: this.sprites.leftBody ? computeSpriteFit(this.sprites.leftBody, mode) : null,
+      rightBody: this.sprites.rightBody ? computeSpriteFit(this.sprites.rightBody, mode) : null,
     };
     this.fit = this.fits[this.angle] || this.fits.front;
   }
@@ -911,6 +1147,7 @@ export class SpriteRenderer {
     gl.vertexAttribPointer(entry.aPos, 2, gl.FLOAT, false, 0, 0);
 
     gl.uniform1i(this.u.uTex, 0);
+    if (this.u.uBodyTex) gl.uniform1i(this.u.uBodyTex, 1);
     gl.uniform2f(this.u.uSize, SPRITE.width, SPRITE.height);
     gl.uniform1f(this.u.uPad, SPRITE.pad);
     gl.uniform2f(this.u.uView, SPRITE.width + SPRITE.pad * 2, SPRITE.height + SPRITE.pad * 2);
@@ -951,7 +1188,7 @@ export class SpriteRenderer {
 
   uploadAllTextures() {
     const { gl } = this;
-    for (const key of ['front', 'left', 'right']) {
+    for (const key of ['front', 'left', 'right', 'leftBody', 'rightBody']) {
       const img = this.sprites[key];
       if (!img) {
         if (this.textures[key]) {
@@ -967,16 +1204,37 @@ export class SpriteRenderer {
     this.angle = active;
     this.tex = this.textures[active];
     this.fit = this.fits[active] || this.fits.front;
-    if (this.tex) gl.bindTexture(gl.TEXTURE_2D, this.tex);
+    if (this.tex) {
+      gl.activeTexture(gl.TEXTURE0);
+      gl.bindTexture(gl.TEXTURE_2D, this.tex);
+    }
+    this.syncBodyTexture();
+  }
+
+  syncBodyTexture() {
+    const { gl, u } = this;
+    if (!gl) return;
+    const bodyKey = (this.angle === 'left' || this.angle === 'right') ? `${this.angle}Body` : '';
+    const bodyTex = bodyKey && this.textures[bodyKey] ? this.textures[bodyKey] : null;
+    const bodyFit = bodyKey && this.fits[bodyKey] ? this.fits[bodyKey] : this.fit;
+    gl.activeTexture(gl.TEXTURE1);
+    gl.bindTexture(gl.TEXTURE_2D, bodyTex || this.tex || null);
+    gl.activeTexture(gl.TEXTURE0);
+    if (u?.uHasBodyTex) gl.uniform1f(u.uHasBodyTex, bodyTex ? 1 : 0);
+    if (u?.uBodyFit && bodyFit) gl.uniform4f(u.uBodyFit, bodyFit.ox, bodyFit.oy, bodyFit.sw, bodyFit.sh);
   }
 
   setAngle(angle) {
     const target = this.textures[angle] ? angle : 'front';
-    if (target === this.angle && this.tex === this.textures[target]) return;
+    if (target === this.angle && this.tex === this.textures[target]) {
+      this.syncBodyTexture();
+      return;
+    }
     this.angle = target;
     this.tex = this.textures[target];
     this.fit = this.fits[target] || this.fits.front;
     if (this.gl && this.tex) {
+      this.gl.activeTexture(this.gl.TEXTURE0);
       this.gl.bindTexture(this.gl.TEXTURE_2D, this.tex);
       const prog = this.targetProgramKey();
       if (this.activeKey !== prog) {
@@ -985,6 +1243,7 @@ export class SpriteRenderer {
         if (this.u?.uFit) this.gl.uniform4f(this.u.uFit, this.fit.ox, this.fit.oy, this.fit.sw, this.fit.sh);
         this.applyRigUniforms();
       }
+      this.syncBodyTexture();
     }
   }
 
@@ -1039,20 +1298,21 @@ export class SpriteRenderer {
       (ar.elbowRadius ?? ar.armRadius) * fit.sw,
       (ar.handRadius ?? ar.armRadius) * fit.sw,
     );
-    let restL = 0;
-    let restR = 0;
-    if (ar.tPose) {
-      if (this.angle === 'front' || this.angle === 'left') {
-        const target = this.angle === 'left' ? 1.22 : 1.08;
-        const drawnDownL = Math.atan2(ar.handL.y - ar.shoulderL.y, -(ar.handL.x - ar.shoulderL.x));
-        restL = -Math.max(0.2, Math.min(1.32, target - drawnDownL));
-      }
-      if (this.angle === 'front' || this.angle === 'right') {
-        const target = this.angle === 'right' ? 1.22 : 1.08;
-        const drawnDownR = Math.atan2(ar.handR.y - ar.shoulderR.y, ar.handR.x - ar.shoulderR.x);
-        restR = -Math.max(0.2, Math.min(1.32, target - drawnDownR));
-      }
-    }
+    const armDropFor = (shPt, haPt, dirX, sideMode) => {
+      const dx = (haPt.x - shPt.x) * dirX;
+      const dy = haPt.y - shPt.y;
+      const span = Math.hypot(dx, dy);
+      const drawnDown = Math.atan2(dy, dx);
+      if (!ar.tPose && !(sideMode && span > 0.12 && drawnDown < 0.48)) return 0;
+      const target = sideMode ? 1.42 : 1.08;
+      return -Math.max(0.2, Math.min(1.50, target - drawnDown));
+    };
+    const restL = (this.angle === 'front' || this.angle === 'left')
+      ? armDropFor(ar.shoulderL, ar.handL, -1, isSide)
+      : 0;
+    const restR = (this.angle === 'front' || this.angle === 'right')
+      ? armDropFor(ar.shoulderR, ar.handR, 1, isSide)
+      : 0;
     gl.uniform2f(u.uRigArmRest, isRight ? restR : restL, restR);
     gl.uniform1f(u.uRigHipY, py(ar.hipY));
     gl.uniform1f(u.uRigLegSplitX, px(ar.legSplitX));
@@ -1069,6 +1329,7 @@ export class SpriteRenderer {
     gl.uniform4f(u.uFit, fit.ox, fit.oy, fit.sw, fit.sh);
     if (u.uHasArms) gl.uniform1f(u.uHasArms, skinConfig.hasArms);
     if (u.uHueShift) gl.uniform1f(u.uHueShift, skinConfig.hueShift);
+    this.syncBodyTexture();
     this.applyRigUniforms();
   }
 

@@ -253,3 +253,19 @@ test('skins: persists and discovers rigged mode with per-angle rig joints', () =
     fs.rmSync(srcDir, { recursive: true, force: true });
   }
 });
+
+test('sprite: computeBoundsFromRgba finds opaque character height & spine center', async () => {
+  const { computeBoundsFromRgba } = await import('../src/renderer/js/sprite.js');
+  const w = 100;
+  const h = 150;
+  const rgba = new Uint8Array(w * h * 4);
+  // Narrow torso + legs centered at x=50..60 (center=0.55), height y=30..120 (0.20..0.80)
+  drawRect(rgba, w, h, 50, 30, 60, 120);
+  // Wide horizontal T-Pose arm sticking left x=5..60 at y=55..62
+  drawRect(rgba, w, h, 5, 55, 60, 62);
+  const b = computeBoundsFromRgba(rgba, w, h);
+  assert.ok(Math.abs(b.minY - 30 / h) < 0.01);
+  assert.ok(Math.abs(b.maxY - 120 / h) < 0.02);
+  // Median row midpoint stays on torso spine (~0.55), not pulled left by the horizontal arm
+  assert.ok(b.spineX > 0.50 && b.spineX < 0.60, `expected spineX ~0.55, got ${b.spineX}`);
+});

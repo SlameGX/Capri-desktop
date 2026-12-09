@@ -123,9 +123,13 @@ test('skins: imports and updates front, left, and right angle sprites', () => {
     const frontSrc = path.join(srcDir, 'front.png');
     const leftSrc = path.join(srcDir, 'left.png');
     const rightSrc = path.join(srcDir, 'right.png');
+    const leftBodySrc = path.join(srcDir, 'left-body.png');
+    const rightBodySrc = path.join(srcDir, 'right-body.png');
     fs.writeFileSync(frontSrc, dummyPng);
     fs.writeFileSync(leftSrc, dummyPng);
     fs.writeFileSync(rightSrc, dummyPng);
+    fs.writeFileSync(leftBodySrc, dummyPng);
+    fs.writeFileSync(rightBodySrc, dummyPng);
 
     const created = skins.importCustomSkin({
       name: 'Multi Angle Bot',
@@ -133,28 +137,37 @@ test('skins: imports and updates front, left, and right angle sprites', () => {
       spritePath: frontSrc,
       spriteLeftPath: leftSrc,
       spriteRightPath: rightSrc,
+      spriteLeftBodyPath: leftBodySrc,
+      spriteRightBodyPath: rightBodySrc,
     }, { userDir: dir });
 
     assert.ok(created.sprites.front.startsWith('capri://app/__userskins__/multi-angle-bot/sprite.png'));
     assert.ok(created.sprites.left.startsWith('capri://app/__userskins__/multi-angle-bot/sprite-left.png'));
     assert.ok(created.sprites.right.startsWith('capri://app/__userskins__/multi-angle-bot/sprite-right.png'));
+    assert.ok(created.sprites.leftBody.startsWith('capri://app/__userskins__/multi-angle-bot/sprite-left-body.png'));
+    assert.ok(created.sprites.rightBody.startsWith('capri://app/__userskins__/multi-angle-bot/sprite-right-body.png'));
 
-    // Update: clear left angle and rename
+    // Update: clear left angle + leftBody and rename
     const updated = skins.updateCustomSkin(created.id, {
       name: 'Multi Angle Bot v2',
       clearLeft: true,
+      clearLeftBody: true,
     }, { userDir: dir });
 
     assert.equal(updated.name, 'Multi Angle Bot v2');
     assert.ok(updated.sprites.front);
     assert.equal(updated.sprites.left, null);
+    assert.equal(updated.sprites.leftBody, null);
     assert.ok(updated.sprites.right);
+    assert.ok(updated.sprites.rightBody);
 
-    // Update: add left angle back
+    // Update: add left & leftBody back
     const reAdded = skins.updateCustomSkin(created.id, {
       spriteLeftPath: leftSrc,
+      spriteLeftBodyPath: leftBodySrc,
     }, { userDir: dir });
     assert.ok(reAdded.sprites.left.startsWith('capri://app/__userskins__/multi-angle-bot/sprite-left.png'));
+    assert.ok(reAdded.sprites.leftBody.startsWith('capri://app/__userskins__/multi-angle-bot/sprite-left-body.png'));
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
     fs.rmSync(srcDir, { recursive: true, force: true });

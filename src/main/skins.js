@@ -88,7 +88,7 @@ function retroCutins() {
 function withBuiltinSprites(list) {
   return list.map((skin) => ({
     ...skin,
-    sprites: skin.sprites || { front: skin.spriteUrl, left: null, right: null },
+    sprites: skin.sprites || { front: skin.spriteUrl, left: null, right: null, leftBody: null, rightBody: null },
   }));
 }
 
@@ -603,7 +603,7 @@ function discoverCustomSkins(overrideDir = null) {
     if (!spriteMatch) {
       // Fallback: first image file not starting with face-/cutin-/intro-/sprite-left/sprite-right
       const files = fs.readdirSync(folderPath).filter((f) => IMAGE_EXT.test(f));
-      const candidate = files.find((f) => !/^(face|cutin|intro|sprite-left|sprite-right|(left|right)\.)/i.test(f)) || files[0];
+      const candidate = files.find((f) => !/^(face|cutin|intro|sprite-left|sprite-right|(left|right)(-body)?\.)/i.test(f)) || files[0];
       if (candidate) spriteMatch = resolveFileInFolder(folderPath, [candidate]);
     }
 
@@ -628,10 +628,28 @@ function discoverCustomSkins(overrideDir = null) {
       'right.png',
       'right.webp',
     ]);
+    const leftBodyMatch = resolveFileInFolder(folderPath, [
+      manifest.sprites?.leftBody,
+      manifest.spriteLeftBody,
+      'sprite-left-body.png',
+      'sprite-left-body.webp',
+      'left-body.png',
+      'left-body.webp',
+    ]);
+    const rightBodyMatch = resolveFileInFolder(folderPath, [
+      manifest.sprites?.rightBody,
+      manifest.spriteRightBody,
+      'sprite-right-body.png',
+      'sprite-right-body.webp',
+      'right-body.png',
+      'right-body.webp',
+    ]);
     const sprites = {
       front: spriteUrl,
       left: leftMatch ? userSkinUrl(folderName, leftMatch.file, leftMatch.mtime) : null,
       right: rightMatch ? userSkinUrl(folderName, rightMatch.file, rightMatch.mtime) : null,
+      leftBody: leftBodyMatch ? userSkinUrl(folderName, leftBodyMatch.file, leftBodyMatch.mtime) : null,
+      rightBody: rightBodyMatch ? userSkinUrl(folderName, rightBodyMatch.file, rightBodyMatch.mtime) : null,
     };
 
     // Resolve portrait / faces
@@ -765,6 +783,8 @@ function importCustomSkin(payload, options = {}) {
   const spritePath = String(payload?.spritePath || '').trim();
   const spriteLeftPath = String(payload?.spriteLeftPath || '').trim();
   const spriteRightPath = String(payload?.spriteRightPath || '').trim();
+  const spriteLeftBodyPath = String(payload?.spriteLeftBodyPath || '').trim();
+  const spriteRightBodyPath = String(payload?.spriteRightBodyPath || '').trim();
   const facePath = String(payload?.facePath || '').trim();
 
   if (!name) throw new Error('Karakter adı gerekli.');
@@ -784,6 +804,8 @@ function importCustomSkin(payload, options = {}) {
   const spriteFile = copyAngleImage(spritePath, targetDir, 'sprite', 'Ön sprite');
   const leftFile = spriteLeftPath ? copyAngleImage(spriteLeftPath, targetDir, 'sprite-left', 'Sol açı sprite') : '';
   const rightFile = spriteRightPath ? copyAngleImage(spriteRightPath, targetDir, 'sprite-right', 'Sağ açı sprite') : '';
+  const leftBodyFile = spriteLeftBodyPath ? copyAngleImage(spriteLeftBodyPath, targetDir, 'sprite-left-body', 'Sol kolsuz gövde') : '';
+  const rightBodyFile = spriteRightBodyPath ? copyAngleImage(spriteRightBodyPath, targetDir, 'sprite-right-body', 'Sağ kolsuz gövde') : '';
   const faceFile = facePath ? copyAngleImage(facePath, targetDir, 'face', 'Yüz portresi') : '';
 
   const rigMode = Object.prototype.hasOwnProperty.call(RIG_MODES, payload.rigMode)
@@ -804,6 +826,8 @@ function importCustomSkin(payload, options = {}) {
       front: spriteFile,
       ...(leftFile ? { left: leftFile } : {}),
       ...(rightFile ? { right: rightFile } : {}),
+      ...(leftBodyFile ? { leftBody: leftBodyFile } : {}),
+      ...(rightBodyFile ? { rightBody: rightBodyFile } : {}),
     },
     ...(faceFile ? { face: faceFile } : {}),
     persona: String(payload.persona || '').trim().slice(0, 500),
@@ -856,6 +880,8 @@ function updateCustomSkin(id, payload = {}, options = {}) {
   let frontFile = currentSprites.front || manifest.sprite || 'sprite.png';
   let leftFile = currentSprites.left || manifest.spriteLeft || '';
   let rightFile = currentSprites.right || manifest.spriteRight || '';
+  let leftBodyFile = currentSprites.leftBody || manifest.spriteLeftBody || '';
+  let rightBodyFile = currentSprites.rightBody || manifest.spriteRightBody || '';
   let faceFile = manifest.face || '';
 
   if (payload.spritePath) {
@@ -874,6 +900,20 @@ function updateCustomSkin(id, payload = {}, options = {}) {
     rightFile = '';
   } else if (payload.spriteRightPath) {
     rightFile = copyAngleImage(payload.spriteRightPath, targetDir, 'sprite-right', 'Sağ açı sprite');
+  }
+  if (payload.clearLeftBody) {
+    removeAngleImage(targetDir, 'sprite-left-body', leftBodyFile);
+    removeAngleImage(targetDir, 'left-body', leftBodyFile);
+    leftBodyFile = '';
+  } else if (payload.spriteLeftBodyPath) {
+    leftBodyFile = copyAngleImage(payload.spriteLeftBodyPath, targetDir, 'sprite-left-body', 'Sol kolsuz gövde');
+  }
+  if (payload.clearRightBody) {
+    removeAngleImage(targetDir, 'sprite-right-body', rightBodyFile);
+    removeAngleImage(targetDir, 'right-body', rightBodyFile);
+    rightBodyFile = '';
+  } else if (payload.spriteRightBodyPath) {
+    rightBodyFile = copyAngleImage(payload.spriteRightBodyPath, targetDir, 'sprite-right-body', 'Sağ kolsuz gövde');
   }
   if (payload.clearFace) {
     removeAngleImage(targetDir, 'face', faceFile);
@@ -896,6 +936,8 @@ function updateCustomSkin(id, payload = {}, options = {}) {
       front: frontFile,
       ...(leftFile ? { left: leftFile } : {}),
       ...(rightFile ? { right: rightFile } : {}),
+      ...(leftBodyFile ? { leftBody: leftBodyFile } : {}),
+      ...(rightBodyFile ? { rightBody: rightBodyFile } : {}),
     },
     persona: String(payload.persona ?? manifest.persona ?? '').trim().slice(0, 500),
     accent: rimToHex(rim),
