@@ -504,6 +504,10 @@ export class FxLayer {
 
   // ---------- cut-ins ----------
 
+  setCutins(cutins) {
+    if (cutins) this.cutins = cutins;
+  }
+
   // Anime cut-in: a slanted band with a close-up of her (a real frame from the show),
   // pushed in, speed lines behind. Kinds: grin, laugh, eyes, many, look. Resolves when gone.
   cutin(x, y, dir = 1, { kind = 'grin', life = 760 } = {}) {

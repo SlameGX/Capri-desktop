@@ -406,6 +406,7 @@ async function handleMessage(msg) {
         '🔒 `/lock` - Bilgisayarı kilitler (Win+L)',
         '🎵 `/media <pause|play|next|prev|volup|voldown>` - Medya kontrolleri',
         '🗣️ `/say <mesaj>` - Capri\'nin masaüstünde konuşmasını sağlar',
+        '🎭 `/skins` / `/skin <no|id>` - Tüm skinleri (önceki skinler dahil) listeler ve karakteri değiştirir',
         '🖥️ `/status` - Bilgisayar durumu, CPU/RAM bilgisi',
         '🧹 `/clear` - Sohbet geçmişimizi temizler',
       ].join('\n');
@@ -504,6 +505,73 @@ async function handleMessage(msg) {
       }
       chatContext.sendCommand?.('say', { text: sayText });
       await safeSendMessage(token, chatId, `🗣️ Masaüstünde söylendi: "${sayText}"`);
+      return;
+    }
+
+    if (cmd === '/skins' || cmd === '/skin' || cmd === '/karakter' || cmd === '/character') {
+      const skinsMod = chatContext.skins;
+      if (!skinsMod) {
+        await safeSendMessage(token, chatId, '❌ Karakter/Skin modülü hazır değil.');
+        return;
+      }
+      const list = skinsMod.listSkins();
+      const currentId = cfg.skin || skinsMod.DEFAULT_SKIN_ID;
+      const query = args.join(' ').trim();
+
+      if (!query || query.toLowerCase() === 'list' || query.toLowerCase() === 'liste') {
+        const groups = [
+          ['🟢 Güncel Varsayılan', list.filter((s) => s.category === 'current')],
+          ['🕰️ Önceki Skinler (Geçmiş)', list.filter((s) => s.category === 'previous')],
+          ['🎨 Tema Varyantları', list.filter((s) => s.category === 'variant')],
+          ['✨ Özel Karakterler', list.filter((s) => s.category === 'custom')],
+        ];
+        const lines = ['🎭 *Karakter & Skin Listesi:*', ''];
+        for (const [heading, items] of groups) {
+          if (!items.length) continue;
+          lines.push(`*${heading}:*`);
+          for (const s of items) {
+            const idx = list.indexOf(s) + 1;
+            const mark = s.id === currentId ? ' ✅' : '';
+            lines.push(`  *${idx}.* ${s.name} (\`${s.id}\`)${mark}`);
+          }
+          lines.push('');
+        }
+        lines.push('💡 *Değiştirmek için:* `/skin <numara veya id>` (örn: `/skin 2` veya `/skin capri-netrunner`)');
+        lines.push('🖥️ *Masaüstü Yöneticisi için:* `/skin studio`');
+        await sendLongMessage(token, chatId, lines.join('\n'));
+        return;
+      }
+
+      if (query.toLowerCase() === 'studio' || query.toLowerCase() === 'ac' || query.toLowerCase() === 'aç' || query.toLowerCase() === 'open') {
+        chatContext.openSkinsManager?.();
+        await safeSendMessage(token, chatId, '🖥️ Masaüstünde *Karakter & Skin Yöneticisi* açıldı choom!');
+        return;
+      }
+
+      let found = null;
+      if (/^\d+$/.test(query)) {
+        const idx = Number(query) - 1;
+        if (idx >= 0 && idx < list.length) found = list[idx];
+      }
+      if (!found) {
+        const qLower = query.toLowerCase();
+        found = list.find((s) => s.id.toLowerCase() === qLower)
+          || list.find((s) => s.id.toLowerCase().includes(qLower) || s.name.toLowerCase().includes(qLower));
+      }
+
+      if (!found) {
+        await safeSendMessage(token, chatId, `❌ \`${query}\` ile eşleşen skin bulunamadı. Tüm listeyi görmek için \`/skins\` yaz.`);
+        return;
+      }
+
+      if (chatContext.updateConfig) {
+        chatContext.updateConfig({ skin: found.id });
+      } else {
+        chatContext.config.save({ skin: found.id });
+        chatContext.sendCommand?.('skinReload', { skinId: found.id, announce: true });
+        chatContext.rebuildTray?.();
+      }
+      await safeSendMessage(token, chatId, `🎭 *Karakter Değiştirildi!*\n\n• *Yeni Skin:* ${found.name}\n• *ID:* \`${found.id}\`\n• *Rig:* \`${found.rigMode}\``);
       return;
     }
 

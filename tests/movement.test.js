@@ -123,9 +123,32 @@ test('Capri: walking and wall climbing state machine and physics', async () => {
   draw(p) {}
 }`);
 
-  const { Capri } = await import(moduleUrl(path.join(__dirname, '../src/renderer/js/capri.js'), {
+  const { Capri, resolveAnglePose } = await import(moduleUrl(path.join(__dirname, '../src/renderer/js/capri.js'), {
     'sprite.js': mockSpriteCode,
   }));
+
+  // 0. resolveAnglePose: single-angle vs multi-angle (front/left/right)
+  assert.deepEqual(
+    resolveAnglePose({ hasLeft: false, hasRight: false, facing: -1, stance: 'walk' }),
+    { angle: 'front', flipX: -1 },
+  );
+  assert.deepEqual(
+    resolveAnglePose({ hasLeft: true, hasRight: true, facing: -1, stance: 'stand' }),
+    { angle: 'front', flipX: 1 },
+  );
+  assert.deepEqual(
+    resolveAnglePose({ hasLeft: true, hasRight: true, facing: 1, stance: 'walk' }),
+    { angle: 'left', flipX: 1 },
+  );
+  assert.deepEqual(
+    resolveAnglePose({ hasLeft: true, hasRight: true, facing: -1, stance: 'walk' }),
+    { angle: 'right', flipX: 1 },
+  );
+  // Missing right angle mirrors left angle
+  assert.deepEqual(
+    resolveAnglePose({ hasLeft: true, hasRight: false, facing: -1, stance: 'walk' }),
+    { angle: 'left', flipX: -1 },
+  );
 
   const mockRoot = { style: {} };
   const mockCanvas = {

@@ -19,6 +19,8 @@ const setup = require('./setup');
 const apps = require('./apps');
 const launch = require('./launch');
 const telegram = require('./telegram');
+const skins = require('./skins');
+const poseAi = require('./pose-ai');
 const { ASSISTANTS, assistant } = require('./assistants');
 const activeAssistant = () => assistant(config.load().assistant); // Claude Code or Codex
 const activeHooks = () => activeAssistant().hooks;
@@ -36,6 +38,7 @@ protocol.registerSchemesAsPrivileged([
 ]);
 
 let overlay = null;
+let skinsWin = null;
 let tray = null;
 let trayMenu = null; // also what she opens when you right-click her
 let demoTimer = null;
@@ -71,13 +74,24 @@ function forgetChats() {
   sendCommand('forget');
 }
 
-// capri://app/...        -> files of this repo
-// capri://usersounds/... -> the user's own sound overrides
+// capri://app/...                 -> files of this repo
+// capri://app/__userskins__/...   -> the user's custom character skins (same-origin for WebGL & Canvas!)
+// capri://usersounds/...          -> the user's own sound overrides
 function serveProtocol() {
   protocol.handle('capri', (request) => {
     const url = new URL(request.url);
-    const base = url.host === 'usersounds' ? userSoundsDir() : ROOT;
-    const target = path.resolve(base, '.' + decodeURIComponent(url.pathname));
+    const decodedPath = decodeURIComponent(url.pathname);
+    let base = ROOT;
+    let relPath = decodedPath;
+    if (url.host === 'usersounds') {
+      base = userSoundsDir();
+    } else if (url.host === 'userskins') {
+      base = skins.userSkinsDir();
+    } else if (decodedPath.startsWith('/__userskins__/')) {
+      base = skins.userSkinsDir();
+      relPath = decodedPath.slice('/__userskins__'.length);
+    }
+    const target = path.resolve(base, '.' + relPath);
     if (target !== base && !target.startsWith(base + path.sep)) {
       return new Response('forbidden', { status: 403 });
     }
@@ -254,8 +268,35 @@ function updateConfig(patch) {
   if ('telegram' in patch) telegram.reload();
   const cfg = rendererConfig();
   overlay?.webContents.send('capri:config', cfg);
+  if (skinsWin && !skinsWin.isDestroyed()) skinsWin.webContents.send('capri:config', cfg);
   rebuildTray();
   return cfg;
+}
+
+function openSkinsManager() {
+  if (skinsWin && !skinsWin.isDestroyed()) {
+    if (skinsWin.isMinimized()) skinsWin.restore();
+    skinsWin.focus();
+    return;
+  }
+  skinsWin = new BrowserWindow({
+    width: 1020,
+    height: 760,
+    minWidth: 740,
+    minHeight: 540,
+    title: 'Capri // Karakter & Skin Yöneticisi',
+    backgroundColor: '#120e1a',
+    autoHideMenuBar: true,
+    icon: path.join(ROOT, 'assets', 'icons', 'capri.png'),
+    webPreferences: {
+      preload: path.join(__dirname, '..', 'preload.js'),
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: true,
+    },
+  });
+  skinsWin.loadURL('capri://app/src/renderer/skins.html');
+  skinsWin.on('closed', () => { skinsWin = null; });
 }
 
 function rebuildTray() {
@@ -295,6 +336,48 @@ function rebuildTray() {
     { label: t.talk, click: () => sendCommand('chat') },
     { label: t.inspect, click: () => sendCommand('inspect') },
     { label: t.custom, click: () => sendCommand('customize') },
+    (() => {
+      const allSkins = skins.listSkins();
+      const activeSkin = cfg.skin || skins.DEFAULT_SKIN_ID;
+      const currentSkins = allSkins.filter((s) => s.category === 'current');
+      const previousSkins = allSkins.filter((s) => s.category === 'previous');
+      const variantSkins = allSkins.filter((s) => s.category === 'variant');
+      const customSkins = allSkins.filter((s) => s.category === 'custom');
+      const toRadio = (s) => ({
+        label: s.name,
+        type: 'radio',
+        checked: activeSkin === s.id,
+        click: () => updateConfig({ skin: s.id }),
+      });
+      return {
+        label: t.skins,
+        submenu: [
+          { label: t.skinsManager, click: openSkinsManager },
+          { type: 'separator' },
+          ...currentSkins.map(toRadio),
+          {
+            label: t.skinsPrevious,
+            submenu: previousSkins.map(toRadio),
+          },
+          {
+            label: t.skinsVariants,
+            submenu: variantSkins.map(toRadio),
+          },
+          ...(customSkins.length ? [
+            { type: 'separator' },
+            { label: t.skinsCustom, submenu: customSkins.map(toRadio) },
+          ] : []),
+          { type: 'separator' },
+          {
+            label: t.skinsFolder,
+            click: () => {
+              const dir = skins.ensureSkinsDir();
+              shell.openPath(dir);
+            },
+          },
+        ],
+      };
+    })(),
     { label: cfg.visible ? t.hide : t.show, accelerator: 'Ctrl+Alt+C', click: () => toggleVisible() },
     { type: 'separator' },
     {
@@ -663,6 +746,84 @@ function registerIpc() {
   ipcMain.handle('telegram:status', () => telegram.getStatus());
   ipcMain.handle('telegram:pair', () => telegram.generatePairingCode());
   ipcMain.handle('telegram:reload', () => telegram.reload());
+  // Character & Skin Manager IPC
+  ipcMain.handle('skins:list', () => skins.listSkins());
+  ipcMain.handle('skins:get', (_e, id) => skins.getSkin(id || config.load().skin));
+  ipcMain.handle('skins:select', (_e, id) => {
+    const resolved = skins.getSkin(id);
+    updateConfig({ skin: resolved.id });
+    return resolved;
+  });
+  ipcMain.handle('skins:import', (_e, payload) => {
+    try {
+      const skin = skins.importCustomSkin(payload);
+      if (payload?.applyNow) updateConfig({ skin: skin.id });
+      else rebuildTray();
+      return { ok: true, skin };
+    } catch (err) {
+      return { ok: false, error: err.message };
+    }
+  });
+  ipcMain.handle('skins:update', (_e, { id, payload }) => {
+    try {
+      const skin = skins.updateCustomSkin(id, payload);
+      const activeId = config.load().skin;
+      if (payload?.applyNow && activeId !== skin.id) {
+        updateConfig({ skin: skin.id });
+      } else {
+        if (activeId === skin.id) {
+          sendCommand('skinReload', { skinId: skin.id, announce: Boolean(payload?.applyNow) });
+        }
+        rebuildTray();
+      }
+      return { ok: true, skin };
+    } catch (err) {
+      return { ok: false, error: err.message };
+    }
+  });
+  ipcMain.handle('skins:delete', (_e, id) => {
+    try {
+      const res = skins.deleteCustomSkin(id);
+      if (res.ok) {
+        if (config.load().skin === id) updateConfig({ skin: skins.DEFAULT_SKIN_ID });
+        else rebuildTray();
+      }
+      return res;
+    } catch (err) {
+      return { ok: false, error: err.message };
+    }
+  });
+  ipcMain.handle('skins:pickImage', async (_e, title) => {
+    const { canceled, filePaths } = await dialog.showOpenDialog(skinsWin || undefined, {
+      title: title || 'Görsel Seç (PNG / WEBP)',
+      properties: ['openFile'],
+      filters: [{ name: 'Görseller', extensions: ['png', 'webp', 'jpg', 'jpeg'] }],
+    });
+    if (canceled || !filePaths[0]) return null;
+    const filePath = filePaths[0];
+    const ext = path.extname(filePath).toLowerCase().replace('.', '');
+    const mime = ext === 'webp' ? 'image/webp' : (ext === 'jpg' || ext === 'jpeg') ? 'image/jpeg' : 'image/png';
+    const dataUrl = `data:${mime};base64,${fs.readFileSync(filePath).toString('base64')}`;
+    return { filePath, name: path.basename(filePath), dataUrl };
+  });
+  ipcMain.handle('skins:dir', () => skins.ensureSkinsDir());
+  ipcMain.handle('skins:openDir', () => {
+    const dir = skins.ensureSkinsDir();
+    return shell.openPath(dir);
+  });
+  ipcMain.handle('skins:createTemplate', () => {
+    const tplDir = skins.createTemplateFolder();
+    shell.openPath(tplDir);
+    return { ok: true, dir: tplDir };
+  });
+  ipcMain.handle('skins:detectPoseAI', async (_e, payload) => {
+    try {
+      return await poseAi.detectPoseWithAI(payload, llmConfig());
+    } catch (err) {
+      return { ok: false, error: err.message };
+    }
+  });
+  ipcMain.on('skins:openManager', () => openSkinsManager());
   // setting her up with buttons (setup.js): Ollama and a model, or a key, or an address
   const progress = (payload) => overlay?.webContents.send('setup:progress', payload);
   let pulling = null; // AbortController of the model being fetched
@@ -938,6 +1099,9 @@ function main() {
       llmConfig,
       rebuildTray,
       pickModel,
+      skins,
+      updateConfig,
+      openSkinsManager,
     });
     screen.on('display-metrics-changed', fitOverlay);
     screen.on('display-added', () => { fitOverlay(); rebuildTray(); });

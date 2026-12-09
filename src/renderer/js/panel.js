@@ -32,6 +32,9 @@ export class Panel {
     this.stopStream(); // her chat answer, decoding in (stream)
     this.streamTo = [];
     this.portrait = panel.querySelector('.panel__face img');
+    this.who = panel.querySelector('.panel__who');
+    this.faceMap = Object.fromEntries(Object.entries(FACES).map(([k, v]) => [k, FACE_DIR + v]));
+    this.currentFace = 'grin';
     this.quote = panel.querySelector('.panel__quote');
     this.progress = panel.querySelector('.panel__progress');
     this.bar = panel.querySelector('.panel__bar');
@@ -176,10 +179,19 @@ export class Panel {
     this.place();
   }
 
+  // Update panel portraits and speaker name when character/skin changes.
+  setSkin(skin) {
+    const fallback = Object.fromEntries(Object.entries(FACES).map(([k, v]) => [k, FACE_DIR + v]));
+    this.faceMap = { ...fallback, ...(skin?.faces || {}) };
+    if (this.who) this.who.textContent = skin?.characterName || 'Capri';
+    this.setFace(this.currentFace || 'grin', { force: true });
+  }
+
   // Change her expression; the swap glitches across a couple of drawings.
-  setFace(name) {
-    const src = FACE_DIR + (FACES[name] || FACES.grin);
-    if (this.portrait.getAttribute('src') === src) return;
+  setFace(name, { force = false } = {}) {
+    this.currentFace = name;
+    const src = this.faceMap[name] || this.faceMap.grin || (FACE_DIR + FACES.grin);
+    if (!force && this.portrait.getAttribute('src') === src) return;
     this.portrait.setAttribute('src', src);
     if (reducedMotion.matches) return;
     this.portrait.classList.remove('is-swapping');

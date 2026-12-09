@@ -1,0 +1,475 @@
+<!doctype html>
+<html lang="tr">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy"
+        content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' capri: data:; font-src 'self'; connect-src 'self' capri:">
+  <title>Capri // Karakter &amp; Skin Yöneticisi</title>
+  <link rel="stylesheet" href="styles/skins.css">
+</head>
+<body>
+  <div class="shell">
+    <header class="topbar">
+      <div class="topbar__brand">
+        <span class="topbar__chip">PROJECT CAPRICORN</span>
+        <h1 class="topbar__title">KARAKTER &amp; SKİN YÖNETİCİSİ</h1>
+      </div>
+      <div class="topbar__actions">
+        <button id="btn-refresh" class="btn" type="button" title="Skin listesini yenile">↻ Yenile</button>
+        <button id="btn-folder" class="btn" type="button" title="Özel skin klasörünü aç">📁 Skin Klasörü</button>
+      </div>
+    </header>
+
+    <section id="active-banner" class="active-banner" aria-live="polite">
+      <div class="active-banner__thumb">
+        <img id="active-sprite" src="" alt="">
+      </div>
+      <div class="active-banner__portrait">
+        <img id="active-portrait" src="" alt="">
+      </div>
+      <div class="active-banner__info">
+        <div class="active-banner__meta">
+          <span class="pill pill--green">AKTİF KARAKTER</span>
+          <span id="active-badge" class="pill"></span>
+          <span id="active-rig" class="pill pill--mono"></span>
+        </div>
+        <h2 id="active-name" class="active-banner__name">Yükleniyor…</h2>
+        <p id="active-desc" class="active-banner__desc"></p>
+      </div>
+    </section>
+
+    <nav class="tabs" role="tablist">
+      <button class="tab is-active" data-tab="select" role="tab" aria-selected="true" type="button">
+        🎭 Skin Seçimi &amp; Önceki Skinler
+      </button>
+      <button class="tab" data-tab="guide" role="tab" aria-selected="false" type="button">
+        📋 Neler Yapılmalı? (Karakter Ekleme Rehberi)
+      </button>
+      <button class="tab" data-tab="create" role="tab" aria-selected="false" type="button">
+        🎨 Skin Editörü (Ön / Sol / Sağ)
+      </button>
+    </nav>
+
+    <main class="content">
+      <!-- TAB 1: SKIN SELECTION & PREVIOUS SKINS -->
+      <section id="tab-select" class="tab-panel is-active">
+        <div class="filter-bar">
+          <div class="filter-group" role="group" aria-label="Kategori filtresi">
+            <button class="filter-btn is-active" data-filter="all" type="button">Tümü <span class="count" id="count-all">0</span></button>
+            <button class="filter-btn" data-filter="previous" type="button">Önceki Skinler <span class="count" id="count-previous">0</span></button>
+            <button class="filter-btn" data-filter="variant" type="button">Tema Varyantları <span class="count" id="count-variant">0</span></button>
+            <button class="filter-btn" data-filter="custom" type="button">Özel Karakterlerim <span class="count" id="count-custom">0</span></button>
+          </div>
+          <div id="status-toast" class="toast" hidden></div>
+        </div>
+
+        <div id="skins-sections" class="skins-sections"></div>
+      </section>
+
+      <!-- TAB 2: WHAT NEEDS TO BE DONE (GUIDE) -->
+      <section id="tab-guide" class="tab-panel" hidden>
+        <div class="guide-hero">
+          <div>
+            <h2>Yeni Karakter / Skin Eklemek İçin Neler Yapılmalı?</h2>
+            <p>
+              Bu sistem hem mevcut <strong>Capri sürümleri &amp; önceki skinler</strong> arasında anında geçiş yapar,
+              hem de <strong>kendi özel karakterini</strong> (PNG görseli + yüz portresi + kişilik) sıfırdan eklemeni sağlar.
+              Hiç kod yazmadan iki farklı yolla karakter ekleyebilirsin:
+            </p>
+          </div>
+          <div class="guide-hero__btns">
+            <button id="btn-go-create" class="btn btn--primary" type="button">＋ Hızlı Sihirbazla Ekle</button>
+            <button id="btn-make-template" class="btn" type="button">📦 Örnek Şablon Klasörü Oluştur</button>
+            <button id="btn-open-folder-guide" class="btn" type="button">📁 Klasörü Aç</button>
+          </div>
+        </div>
+
+        <div class="guide-grid">
+          <article class="card">
+            <h3>1. Adım Adım Yapılacaklar Listesi</h3>
+            <ol class="checklist">
+              <li>
+                <strong>Şeffaf Arka Planlı Karakter Görselleri Hazırla (<code>sprite.png</code>, <code>sprite-left.png</code>, <code>sprite-right.png</code>)</strong>
+                <span>Arka planı transparan (RGBA PNG veya WEBP) tam boy görseller hazırla. <code>sprite.png</code> (Ön Açı) zorunludur; <code>sprite-left.png</code> (Sol) ve <code>sprite-right.png</code> (Sağ) opsiyoneldir. Sola/sağa yürürken veya tırmanırken ilgili açı otomatik gösterilir, tek yön eklersen diğeri aynalanır.</span>
+              </li>
+              <li>
+                <strong>Konuşma Portresi Hazırla (<code>face.png</code> — Opsiyonel)</strong>
+                <span>Konuşma balonunun sol köşesinde görünecek <code>256×256 px</code> kare portre görseli. Eklenmezse karakterin ana görseli otomatik kullanılır.</span>
+              </li>
+              <li>
+                <strong>Duygu İfadeleri &amp; Cut-in Şeritleri (Opsiyonel)</strong>
+                <span>İstersen her ruh hali için ayrı yüz (<code>face-calm.png</code>, <code>face-smug.png</code>, <code>face-laugh.png</code>, <code>face-wide.png</code>, <code>face-look.png</code>, <code>face-aside.png</code>, <code>face-many.png</code>) ve <code>360×240 px</code> cut-in şeritleri ekleyebilirsin.</span>
+              </li>
+              <li>
+                <strong>Rig Modunu Seç (<code>custom</code> / <code>classic</code> / <code>capri</code>)</strong>
+                <span>Capri dışındaki yepyeni karakterler için mutlaka <code>custom</code> seç. Capri’nin kendi kesimi üzerine boyama yaptıysan <code>classic</code> veya <code>capri</code> kullanabilirsin.</span>
+              </li>
+              <li>
+                <strong>Sisteme Ekle ve Seç</strong>
+                <span>İster <strong>"＋ Yeni Karakter Ekle"</strong> sekmesinden tek tıkla içe aktar, ister dosyaları aşağıdaki özel skin klasörüne yeni bir alt klasör açıp koy ve <strong>Yenile</strong> butonuna bas.</span>
+              </li>
+            </ol>
+          </article>
+
+          <article class="card">
+            <h3>2. Gerekli &amp; Opsiyonel Dosyalar</h3>
+            <table class="spec-table">
+              <thead>
+                <tr>
+                  <th>Dosya Adı</th>
+                  <th>Durum</th>
+                  <th>Önerilen Boyut</th>
+                  <th>Görevi</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td><code>sprite.png</code></td>
+                  <td><span class="tag tag--req">Zorunlu</span></td>
+                  <td><code>240×420</code> (RGBA)</td>
+                  <td>Ön açı ana karakter görseli (varsayılan)</td>
+                </tr>
+                <tr>
+                  <td><code>sprite-left.png</code></td>
+                  <td><span class="tag tag--opt">Opsiyonel</span></td>
+                  <td><code>240×420</code> (RGBA)</td>
+                  <td>Sol açı görseli (sola yürürken / bakarken)</td>
+                </tr>
+                <tr>
+                  <td><code>sprite-right.png</code></td>
+                  <td><span class="tag tag--opt">Opsiyonel</span></td>
+                  <td><code>240×420</code> (RGBA)</td>
+                  <td>Sağ açı görseli (sağa yürürken / bakarken)</td>
+                </tr>
+                <tr>
+                  <td><code>skin.json</code></td>
+                  <td><span class="tag tag--rec">Önerilen</span></td>
+                  <td>JSON metin</td>
+                  <td>Ad, açıklama, rig modu, shader renkleri ve sohbet kişiliği</td>
+                </tr>
+                <tr>
+                  <td><code>face.png</code></td>
+                  <td><span class="tag tag--rec">Önerilen</span></td>
+                  <td><code>256×256</code> PNG</td>
+                  <td>Konuşma panelindeki varsayılan yüz portresi</td>
+                </tr>
+                <tr>
+                  <td><code>face-*.png</code></td>
+                  <td><span class="tag tag--opt">Opsiyonel</span></td>
+                  <td><code>256×256</code> PNG</td>
+                  <td><code>calm, aside, smug, wide, look, laugh, many</code> ifadeleri</td>
+                </tr>
+                <tr>
+                  <td><code>cutin-*.png</code></td>
+                  <td><span class="tag tag--opt">Opsiyonel</span></td>
+                  <td><code>360×240</code> PNG</td>
+                  <td><code>grin, laugh, eyes, many, look</code> anime cut-in şeritleri</td>
+                </tr>
+              </tbody>
+            </table>
+
+            <div class="path-box">
+              <span class="path-box__label">Özel Skin Klasörü Yolu:</span>
+              <code id="skins-dir-path">Yükleniyor…</code>
+            </div>
+          </article>
+
+          <article class="card">
+            <h3>3. Rig Modları Ne İşe Yarar?</h3>
+            <ul class="rig-list">
+              <li>
+                <span class="pill pill--violet">rigged</span>
+                <div>
+                  <strong>Otomatik / Manuel İskelet Rig (Yeni!)</strong>
+                  <p>Ön, Sol ve Sağ açılar için eklem noktalarını (kafa, boyun, omuz, dirsek, el, kalça, diz, ayak bileği) <strong>Silüet Analizi</strong>, <strong>AI Pose Tespiti</strong> veya <strong>Manuel Pin Sürükleme</strong> ile belirler. Yürüme, oturma, zıplama ve kafa eğme animasyonlarını özel karakterlerde çalıştırır.</p>
+                </div>
+              </li>
+              <li>
+                <span class="pill pill--green">custom</span>
+                <div>
+                  <strong>Evrensel Karakter Modu</strong>
+                  <p>Herhangi bir karakter PNG’si için çalışır. Kol/bacak kesme yapmaz; görselin tamamını korur. Nefes alma, üst gövde/kafa salınımı, pencereye oturma, glitch, teleport, renk kaydırma ve dış çizgi efektleri tam çalışır.</p>
+                </div>
+              </li>
+              <li>
+                <span class="pill pill--amber">classic</span>
+                <div>
+                  <strong>Capri Klasik Mod (v0.1.0 Uyumlu)</strong>
+                  <p>Capri’nin orijinal kesim koordinatlarını (<code>220×420</code>) kullanır. Sağ kolu aynalamaz; orijinal aşağı sarkan kolu korur, kafa/yele/bacak animasyonlarını uygular.</p>
+                </div>
+              </li>
+              <li>
+                <span class="pill pill--red">capri</span>
+                <div>
+                  <strong>Capri Tam Rig Modu</strong>
+                  <p><code>tools/build-sprite.py</code> ile üretilmiş <code>240×420</code> Capri silüetleri içindir. Sol kolu sağa aynalar, iki kolu bağımsız sallar ve Capri’nin neon kırmızı/yeşil parlatmasını uygular.</p>
+                </div>
+              </li>
+            </ul>
+          </article>
+
+          <article class="card">
+            <div class="card__head">
+              <h3>4. Örnek <code>skin.json</code> Dosyası</h3>
+              <button id="btn-copy-json" class="btn btn--small" type="button">📋 Kopyala</button>
+            </div>
+            <pre id="sample-json" class="code-block">{
+  "name": "Lucy (Edgerunners)",
+  "characterName": "Lucy",
+  "author": "Senin Adın",
+  "description": "Masaüstüm için özel Netrunner karakteri",
+  "rigMode": "custom",
+  "sprite": "sprite.png",
+  "sprites": {
+    "front": "sprite.png",
+    "left": "sprite-left.png",
+    "right": "sprite-right.png"
+  },
+  "face": "face.png",
+  "persona": "Sakin, zeki ve gizemli bir netrunner gibi kısa cevaplar ver.",
+  "shader": {
+    "grade": 0,
+    "sparkle": 0.25,
+    "hueShift": 0,
+    "rim": [0.48, 0.24, 1.0]
+  }
+}</pre>
+            <p class="hint">
+              💡 İpucu: Telegram botundan da <code>/skins</code> ile tüm skinleri listeleyebilir,
+              <code>/skin &lt;numara veya id&gt;</code> ile uzaktan karakter değiştirebilirsin!
+            </p>
+          </article>
+        </div>
+      </section>
+
+      <!-- TAB 3: CREATE / EDIT CUSTOM CHARACTER -->
+      <section id="tab-create" class="tab-panel" hidden>
+        <form id="create-form" class="creator-grid">
+          <div class="card creator-fields">
+            <div class="creator-head">
+              <h3 id="creator-title">Skin Editörü — Yeni Karakter Oluştur</h3>
+              <button id="btn-cancel-edit" class="btn btn--small" type="button" hidden>✕ Düzenlemeyi İptal Et</button>
+            </div>
+            <div id="edit-banner" class="edit-banner" hidden>
+              <span>Düzenlenen Karakter: <strong id="edit-banner-name"></strong></span>
+              <small>Yalnızca değiştirmek istediğin açıları yeniden seçebilirsin.</small>
+            </div>
+
+            <div class="field-row">
+              <label class="field">
+                <span>Skin / Paket Adı *</span>
+                <input id="f-name" type="text" maxlength="60" required placeholder="Örn: Lucy Netrunner, Siber Kedi…">
+              </label>
+              <label class="field">
+                <span>Sohbetteki Karakter Adı</span>
+                <input id="f-charname" type="text" maxlength="32" placeholder="Örn: Lucy (boşsa üstteki ad)">
+              </label>
+            </div>
+
+            <label class="field">
+              <span>Açıklama</span>
+              <input id="f-desc" type="text" maxlength="240" placeholder="Kısa açıklama (liste kartında görünür)">
+            </label>
+
+            <label class="field">
+              <span>Karakter Kişiliği / AI Sohbet Tarzı (Opsiyonel)</span>
+              <textarea id="f-persona" rows="2" maxlength="500" placeholder="Örn: Sakin, esprili ve teknoloji meraklısı bir masaüstü dostu gibi konuş."></textarea>
+            </label>
+
+            <div class="picker-grid">
+              <div class="picker picker--front">
+                <span class="picker__label">Ön Açı Sprite (PNG / WEBP) *</span>
+                <div class="picker__controls">
+                  <button id="btn-pick-sprite" class="btn btn--primary btn--small" type="button">🖼️ Ön Seç…</button>
+                  <span id="f-sprite-label" class="picker__file">Henüz seçilmedi</span>
+                </div>
+              </div>
+              <div class="picker">
+                <span class="picker__label">Sol Açı Sprite (Opsiyonel)</span>
+                <div class="picker__controls">
+                  <button id="btn-pick-left" class="btn btn--small" type="button">⬅️ Sol Seç…</button>
+                  <button id="btn-clear-left" class="btn btn--danger btn--small" type="button" hidden title="Sol açıyı kaldır">✕</button>
+                  <span id="f-left-label" class="picker__file">Opsiyonel (yoksa ön/sağ aynalanır)</span>
+                </div>
+              </div>
+              <div class="picker">
+                <span class="picker__label">Sağ Açı Sprite (Opsiyonel)</span>
+                <div class="picker__controls">
+                  <button id="btn-pick-right" class="btn btn--small" type="button">➡️ Sağ Seç…</button>
+                  <button id="btn-clear-right" class="btn btn--danger btn--small" type="button" hidden title="Sağ açıyı kaldır">✕</button>
+                  <span id="f-right-label" class="picker__file">Opsiyonel (yoksa ön/sol aynalanır)</span>
+                </div>
+              </div>
+              <div class="picker">
+                <span class="picker__label">Yüz Portresi (256×256 PNG — Opsiyonel)</span>
+                <div class="picker__controls">
+                  <button id="btn-pick-face" class="btn btn--small" type="button">😊 Portre Seç…</button>
+                  <button id="btn-clear-face" class="btn btn--danger btn--small" type="button" hidden title="Portreyi kaldır">✕</button>
+                  <span id="f-face-label" class="picker__file">Opsiyonel (yoksa ön sprite kullanılır)</span>
+                </div>
+              </div>
+            </div>
+
+            <div class="field-row">
+              <label class="field">
+                <span>Rig Modu</span>
+                <select id="f-rig">
+                  <option value="rigged">rigged — Otomatik / Manuel İskelet Rig</option>
+                  <option value="custom" selected>custom — Evrensel Karakter (Esnek Salınım)</option>
+                  <option value="classic">classic — Capri Orijinal Kesim (220×420)</option>
+                  <option value="capri">capri — Capri Tam Rig (240×420)</option>
+                </select>
+              </label>
+              <label class="field">
+                <span>Dış Çizgi (Rim) Rengi</span>
+                <input id="f-rim" type="color" value="#7b3dff">
+              </label>
+            </div>
+
+            <div class="sliders">
+              <label class="slider">
+                <span>Renk Kaydırma (Hue Shift): <b id="v-hue">0°</b></span>
+                <input id="f-hue" type="range" min="-0.5" max="0.5" step="0.01" value="0">
+              </label>
+              <label class="slider">
+                <span>Parıltı (Sparkle): <b id="v-sparkle">0.0</b></span>
+                <input id="f-sparkle" type="range" min="0" max="1.5" step="0.05" value="0">
+              </label>
+              <label class="slider">
+                <span>Capri Neon Grade: <b id="v-grade">0.0</b></span>
+                <input id="f-grade" type="range" min="0" max="1" step="0.05" value="0">
+              </label>
+            </div>
+
+            <div class="creator-submit">
+              <label class="checkbox">
+                <input id="f-apply-now" type="checkbox" checked>
+                <span>Kaydettikten sonra hemen bu karaktere geç</span>
+              </label>
+              <button id="btn-create-submit" class="btn btn--green" type="submit">✓ Karakteri Kaydet ve Ekle</button>
+            </div>
+            <p id="create-error" class="form-error" hidden></p>
+          </div>
+
+          <aside class="card creator-preview">
+            <div class="preview-head">
+              <h3>Canlı Önizleme &amp; Rig</h3>
+              <div class="angle-tabs" role="group" aria-label="Önizleme Açısı">
+                <button class="angle-tab is-active" data-angle="all" type="button">3 Açı</button>
+                <button class="angle-tab" data-angle="front" type="button">Ön</button>
+                <button class="angle-tab" data-angle="left" type="button">Sol</button>
+                <button class="angle-tab" data-angle="right" type="button">Sağ</button>
+              </div>
+            </div>
+
+            <div class="rig-toolbar">
+              <button id="btn-autorig-silhouette" class="btn btn--small" type="button" title="Şeffaf silüetten eklemleri anında otomatik bul (çevrimdışı)">⚡ Silüet Rig</button>
+              <button id="btn-autorig-ai" class="btn btn--primary btn--small" type="button" title="Yapay zekâ (Vision AI) ile eklem noktalarını tespit et">🤖 AI Pose Tespiti</button>
+              <button id="btn-rig-tpose" class="btn btn--small" type="button" title="Aktif açıyı T-Pose (kollar yatay) olarak hizala ve duruşta kolları doğal indir">🧍 T-Pose</button>
+              <button id="btn-toggle-pins" class="btn btn--small" type="button" title="Eklem pinlerini elle yerleştir veya sürükle">📍 Manuel Pin</button>
+              <button id="btn-rig-reset" class="btn btn--small" type="button" title="Aktif açının rig noktalarını varsayılana sıfırla">↺ Sıfırla</button>
+            </div>
+
+            <div class="preview-zoom-bar" id="preview-zoom-bar">
+              <div class="preview-zoom-bar__btns">
+                <button id="btn-zoom-out" class="zoom-btn" type="button" title="Uzaklaştır">−</button>
+                <button id="btn-zoom-reset" class="zoom-btn zoom-btn--readout" type="button" title="Yaklaştırmayı sıfırla (100%)">100%</button>
+                <button id="btn-zoom-in" class="zoom-btn" type="button" title="Yakınlaştır">＋</button>
+              </div>
+              <span class="preview-zoom-bar__hint">Tekerlek: Yakınlaştır · Sağ/Orta sürükle: Kaydır</span>
+            </div>
+
+            <div class="preview-stage" id="preview-stage">
+              <div id="preview-trio" class="preview-trio">
+                <div class="preview-slot" data-angle="left" title="Sol açıya geç">
+                  <span class="preview-slot__tag">SOL</span>
+                  <img id="preview-trio-left" alt="Sol açı önizleme" hidden>
+                  <small id="preview-trio-left-empty" class="preview-slot__empty">Sol açı yok</small>
+                </div>
+                <div class="preview-slot preview-slot--main" data-angle="front" title="Ön açıya geç">
+                  <span class="preview-slot__tag">ÖN</span>
+                  <img id="preview-trio-front" alt="Ön açı önizleme" hidden>
+                  <small id="preview-trio-front-empty" class="preview-slot__empty">Ön PNG seç</small>
+                </div>
+                <div class="preview-slot" data-angle="right" title="Sağ açıya geç">
+                  <span class="preview-slot__tag">SAĞ</span>
+                  <img id="preview-trio-right" alt="Sağ açı önizleme" hidden>
+                  <small id="preview-trio-right-empty" class="preview-slot__empty">Sağ açı yok</small>
+                </div>
+              </div>
+
+              <div id="preview-single" class="preview-single" hidden>
+                <div id="rig-viewport" class="rig-viewport" hidden>
+                  <img id="preview-sprite" alt="">
+                  <svg id="rig-overlay" class="rig-overlay" viewBox="0 0 100 100" hidden></svg>
+                </div>
+                <div id="preview-placeholder" class="preview-placeholder">
+                  <span>PNG / WEBP</span>
+                  <small id="preview-placeholder-text">Şeffaf arka planlı karakter görseli seçtiğinde burada görünecek</small>
+                </div>
+              </div>
+
+              <div id="preview-webgl-wrap" class="preview-webgl-wrap" hidden>
+                <canvas id="preview-webgl"></canvas>
+              </div>
+            </div>
+
+            <div id="rig-pin-bar" class="rig-pin-bar" hidden>
+              <div class="rig-pin-bar__head">
+                <span>Manuel Pin Seç (tıkla veya sürükle):</span>
+                <div class="rig-pin-bar__actions">
+                  <label id="rig-tpose-wrap" class="rig-tpose-toggle" title="T-Pose çizimlerde duruş ve animasyonlarda kolları doğal aşağı indirir">
+                    <input id="f-tpose" type="checkbox">
+                    <span>T-Pose (Duruşta kolları indir)</span>
+                  </label>
+                  <button id="btn-mirror-rig" class="btn btn--small" type="button" hidden title="Karşı yan açının rig noktalarını bu açıya aynala">⇄ Karşı Açıdan Aynala</button>
+                </div>
+              </div>
+              <div class="rig-radii-row">
+                <label class="rig-radius-ctrl">
+                  <span>Omuz Kalınlığı: <b id="v-shoulder-radius">0.100</b></span>
+                  <input id="f-shoulder-radius" type="range" min="0.015" max="0.24" step="0.005" value="0.10">
+                </label>
+                <label class="rig-radius-ctrl">
+                  <span>Dirsek Kalınlığı: <b id="v-elbow-radius">0.090</b></span>
+                  <input id="f-elbow-radius" type="range" min="0.015" max="0.24" step="0.005" value="0.09">
+                </label>
+                <label class="rig-radius-ctrl">
+                  <span>El Kalınlığı: <b id="v-hand-radius">0.080</b></span>
+                  <input id="f-hand-radius" type="range" min="0.015" max="0.24" step="0.005" value="0.08">
+                </label>
+              </div>
+              <div id="rig-joint-chips" class="rig-joint-chips"></div>
+            </div>
+
+            <div class="rig-test-bar" id="rig-test-bar">
+              <span class="rig-test-bar__label">Rig Testi:</span>
+              <button class="rig-test-btn is-active" data-anim="stop" type="button">Dur (Pin)</button>
+              <button class="rig-test-btn" data-anim="stand" type="button">Duruş</button>
+              <button class="rig-test-btn" data-anim="walk" type="button">Yürü</button>
+              <button class="rig-test-btn" data-anim="sit" type="button">Otur</button>
+              <button class="rig-test-btn" data-anim="curious" type="button">Kafa Eğ</button>
+              <button class="rig-test-btn" data-anim="hop" type="button">Zıpla</button>
+            </div>
+            <p id="rig-status" class="rig-status" hidden></p>
+
+            <div class="preview-mini">
+              <div class="preview-mini__face">
+                <img id="preview-face" alt="" hidden>
+                <span id="preview-face-empty">Portre</span>
+              </div>
+              <div class="preview-mini__meta">
+                <strong id="preview-name">Yeni Karakter</strong>
+                <small id="preview-rig">RIG: CUSTOM</small>
+                <small id="preview-angles-summary" class="preview-angles-summary">Açılar: Ön (0/3)</small>
+              </div>
+            </div>
+          </aside>
+        </form>
+      </section>
+    </main>
+  </div>
+
+  <script type="module" src="js/skins-ui.js"></script>
+</body>
+</html>

@@ -63,5 +63,17 @@ contextBridge.exposeInMainWorld('host', {
   telegramStatus: () => ipcRenderer.invoke('telegram:status'),
   telegramPair: () => ipcRenderer.invoke('telegram:pair'),
   telegramReload: () => ipcRenderer.invoke('telegram:reload'),
+  listSkins: () => ipcRenderer.invoke('skins:list'),
+  getSkin: (id) => ipcRenderer.invoke('skins:get', id),
+  selectSkin: (id) => ipcRenderer.invoke('skins:select', id),
+  importSkin: (payload) => ipcRenderer.invoke('skins:import', payload),
+  updateSkin: (id, payload) => ipcRenderer.invoke('skins:update', { id, payload }),
+  deleteSkin: (id) => ipcRenderer.invoke('skins:delete', id),
+  pickSkinImage: (title) => ipcRenderer.invoke('skins:pickImage', title),
+  skinsDir: () => ipcRenderer.invoke('skins:dir'),
+  openSkinsDir: () => ipcRenderer.invoke('skins:openDir'),
+  createSkinTemplate: () => ipcRenderer.invoke('skins:createTemplate'),
+  detectSkinPoseAI: (payload) => ipcRenderer.invoke('skins:detectPoseAI', payload),
+  openSkinsManager: () => ipcRenderer.send('skins:openManager'),
 });
 

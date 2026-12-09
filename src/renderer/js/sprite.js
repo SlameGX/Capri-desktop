@@ -1,7 +1,8 @@
-// WebGL renderer for the Capri cut-out.
-// One texture, one quad: every bit of life (head tilt, mane sway and flare, both arms, sitting with
-// dangling legs, smear frames, afterimages, line boil, speckles, the violet misregistration, glitch
-// slices, teleport collapse) is done in the fragment shader.
+import { defaultAngleRig, mirrorAngleRig, normalizeAngleRig, normalizeRig } from './rig.js';
+
+// WebGL renderer for Capri & custom character skins.
+// Uses lightweight shader programs (Capri/Classic rig, Universal Custom rig, and Parametric Auto/Manual rig)
+// so ANGLE/D3D11 compiles instantly without inlining explosion, and supports instant hot-swapping of skins.
 
 const VERT = `
 attribute vec2 aPos;
@@ -14,12 +15,15 @@ void main() {
   gl_Position = vec4(aPos, 0.0, 1.0);
 }`;
 
-const FRAG = `
+const SHARED_HELPERS = `
 precision highp float;
 varying vec2 vPx;
 
 uniform sampler2D uTex;
 uniform vec2 uSize;
+uniform vec4 uFit;       // (ox, oy, sw, sh) mapping sprite-space px -> texture UV
+uniform float uHasArms;  // 1.0 = capri mirrored arm rig, 0.0 = classic original arms
+uniform float uHueShift; // -1..1 HSV hue rotation (applied once in main)
 uniform float uSeed;
 uniform float uBoil;
 uniform float uHair;
@@ -45,20 +49,9 @@ uniform vec4 uSil;
 uniform vec2 uMisreg;
 uniform vec3 uRim;
 uniform float uAlpha;
-uniform float uPx; // sprite pixels per screen pixel
+uniform float uPx;
 
-// landmarks, in sprite pixels (capri-full.png is 240x420, see tools/build-sprite.py)
-const vec2 NECK = vec2(118.0, 152.0);   // the head tilts around this
-const vec2 SHOULDER_L = vec2(98.0, 168.0);
-const float MIRROR = 234.0;             // the right arm is the left one flipped around x = 117
-const vec2 SHOULDER_R = vec2(136.0, 168.0);
-const vec2 MANE = vec2(116.0, 92.0);    // middle of the mane, it flares out from here
-const vec2 FACE = vec2(124.0, 132.0);   // her mask, kept rigid when the mane flares
 const float AXIS = 118.0;
-const float HIP = 232.0;                // bottom of the torso
-const float KNEE = 305.0;               // both knees sit around here
-const float KNEE_LX = 106.0;
-const float KNEE_RX = 142.0;
 
 float hash(vec2 p) {
   p = fract(p * vec2(123.34, 456.21));
@@ -80,8 +73,9 @@ vec2 rot(vec2 p, vec2 c, float a) {
 }
 
 vec4 tex(vec2 p) {
-  if (p.x < 0.0 || p.y < 0.0 || p.x > uSize.x || p.y > uSize.y) return vec4(0.0);
-  return texture2D(uTex, p / uSize);
+  vec2 uv = (p - uFit.xy) / uFit.zw;
+  if (uv.x < 0.0 || uv.y < 0.0 || uv.x > 1.0 || uv.y > 1.0) return vec4(0.0);
+  return texture2D(uTex, uv);
 }
 
 vec3 rgb2hsv(vec3 c) {
@@ -98,11 +92,45 @@ vec3 hsv2rgb(vec3 c) {
   return c.z * mix(K.xxx, clamp(p - K.xxx, 0.0, 1.0), c.y);
 }
 
-// The cut-out is darker and duller than the show; pull every pink/crimson toward the
-// on-screen hot red and the mask toward neon green. "red" says how much of the mane it is.
+vec3 applyHue(vec3 premul, float a) {
+  if (abs(uHueShift) <= 0.001 || a <= 0.001) return premul;
+  vec3 rgb = premul / a;
+  vec3 h = rgb2hsv(rgb);
+  h.x = fract(h.x + uHueShift);
+  return hsv2rgb(h) * a;
+}
+
+vec2 settle(vec2 p) {
+  vec2 q = p;
+  q.x = AXIS + (q.x - AXIS) / max(1.0 - uCollapse, 0.025);
+  q.y = 240.0 + (q.y - 240.0) / (1.0 + uCollapse * 0.4);
+  if (uGlitch > 0.0) {
+    float bh = mix(5.0, 26.0, hash(vec2(uGlitchSeed, 7.0)));
+    float band = floor(q.y / bh);
+    float on = step(1.0 - uGlitch * 0.6, hash(vec2(band, uGlitchSeed)));
+    q.x += on * (hash(vec2(band + 3.0, uGlitchSeed)) - 0.5) * 72.0 * uGlitch;
+  }
+  q += (vec2(vnoise(q * 0.075 + uSeed * 13.7), vnoise(q * 0.075 + uSeed * 7.3 + 31.0)) - 0.5) * 2.0 * uBoil;
+  return q;
+}
+`;
+
+// Capri & Classic rig fragment shader (fast: alpha-only rigAlpha, single hue pass in main)
+const FRAG_CAPRI = SHARED_HELPERS + `
+const vec2 NECK = vec2(118.0, 152.0);
+const vec2 SHOULDER_L = vec2(98.0, 168.0);
+const float MIRROR = 234.0;
+const vec2 SHOULDER_R = vec2(136.0, 168.0);
+const vec2 MANE = vec2(116.0, 92.0);
+const vec2 FACE = vec2(124.0, 132.0);
+const float HIP = 232.0;
+const float KNEE = 305.0;
+const float KNEE_LX = 106.0;
+const float KNEE_RX = 142.0;
+
 vec3 grade(vec3 c, out float red) {
   vec3 h = rgb2hsv(c);
-  float hx = h.x < 0.5 ? h.x + 1.0 : h.x;               // unwrap around red
+  float hx = h.x < 0.5 ? h.x + 1.0 : h.x;
   float lit = smoothstep(0.1, 0.3, h.z);
   red = smoothstep(0.78, 0.85, hx) * (1.0 - smoothstep(1.06, 1.1, hx)) * lit * smoothstep(0.06, 0.2, h.y);
   float green = smoothstep(0.22, 0.27, h.x) * (1.0 - smoothstep(0.47, 0.52, h.x)) * lit * smoothstep(0.15, 0.3, h.y);
@@ -114,14 +142,11 @@ vec3 grade(vec3 c, out float red) {
   return hsv2rgb(h);
 }
 
-// Graded, speckled, premultiplied sample of the figure.
 vec4 cel(vec2 s) {
   vec4 c = tex(s);
   if (c.a <= 0.0) return vec4(0.0);
-  float red;
+  float red = 0.0;
   c.rgb = grade(c.rgb, red);
-  // speckles on the red parts: a fixed star field plus a few that twinkle per drawing.
-  // One speck is about one screen pixel whatever her size, and sticks to the body.
   if (red > 0.0 && uSparkle > 0.0) {
     vec2 cell = floor(s / max(0.8, uPx * 1.2));
     float star = step(0.976, hash(cell + 3.1)) * 0.85;
@@ -131,13 +156,10 @@ vec4 cel(vec2 s) {
   return vec4(c.rgb * c.a, c.a);
 }
 
-// Lower legs, in source pixels; the line between them leans with the stance.
 float legSep(float y) { return 117.0 + max(0.0, y - 300.0) * 0.15; }
 float legL(vec2 s) { return step(KNEE - 6.0, s.y) * (1.0 - step(legSep(s.y), s.x)); }
 float legR(vec2 s) { return step(KNEE - 6.0, s.y) * step(legSep(s.y), s.x); }
 
-// Sitting, seen from the front: the thighs come toward us so they shrink,
-// and everything below them rides up.
 float thighScale() { return mix(1.0, 0.3, uSit); }
 
 vec2 unsit(vec2 q) {
@@ -148,8 +170,6 @@ vec2 unsit(vec2 q) {
   return q;
 }
 
-// The reaching arm, on the left of the cut-out, between the hair spike above it and the hip
-// below. The right arm is this same drawing mirrored (the original hanging one was removed).
 float armL(vec2 s) {
   if (s.x > 101.0 || s.y > 234.0) return 0.0;
   float top = 159.0 + (98.0 - s.x) * 0.5;
@@ -159,10 +179,7 @@ float armL(vec2 s) {
 
 vec2 mirrorArm(vec2 s) { return vec2(MIRROR - s.x, s.y); }
 
-// An arm drawn longer than it is (anime exaggeration, so a reach reads past the mane):
-// stretched along its length only, from the shoulder, so it stays as thin. In the left arm's
-// rest frame, which is where both arms are looked up.
-const vec2 ARM_DIR = vec2(-0.85954, 0.51108); // shoulder to hand at rest
+const vec2 ARM_DIR = vec2(-0.85954, 0.51108);
 vec2 stretchArm(vec2 s, float k) {
   if (k == 1.0) return s;
   vec2 v = s - SHOULDER_L;
@@ -174,42 +191,34 @@ vec2 armRight(vec2 q) { return stretchArm(mirrorArm(rot(q, SHOULDER_R, uArmR)), 
 
 bool legsRigged() { return uSit > 0.0 || uKickL != 0.0 || uKickR != 0.0; }
 
-// Everything but the arms, with each lower leg swung on its knee (outward for positive kicks).
 vec4 torso(vec2 q) {
-  if (!legsRigged()) return armL(q) > 0.0 ? vec4(0.0) : cel(q);
+  if (!legsRigged()) return (uHasArms > 0.5 && armL(q) > 0.0) ? vec4(0.0) : cel(q);
   float kneeY = HIP + (KNEE - HIP) * thighScale();
   vec2 qB = unsit(q);
   vec2 qL = unsit(rot(q, vec2(KNEE_LX, kneeY), -uKickL));
   vec2 qR = unsit(rot(q, vec2(KNEE_RX, kneeY), uKickR));
-  vec4 b = legL(qB) + legR(qB) + armL(qB) > 0.0 ? vec4(0.0) : cel(qB);
+  float maskA = uHasArms > 0.5 ? armL(qB) : 0.0;
+  vec4 b = legL(qB) + legR(qB) + maskA > 0.0 ? vec4(0.0) : cel(qB);
   vec4 l = legL(qL) > 0.0 ? cel(qL) : vec4(0.0);
   vec4 r = legR(qR) > 0.0 ? cel(qR) : vec4(0.0);
   vec4 c = l + b * (1.0 - l.a);
   return r + c * (1.0 - r.a);
 }
 
-// Both arms turned on their shoulders (positive raises them). They pass in front of the body
-// and the mane (a hand reaching up stays visible), except right at the shoulders, which cover the joints.
 float armAlpha(vec2 q) {
   vec2 qL = armLeft(q);
   vec2 qR = armRight(q);
   return max(armL(qL) * tex(qL).a, armL(qR) * tex(qR).a);
 }
 
-// The head and mane acting, on the body only: an arm raised up into the mane stays straight.
 vec2 bend(vec2 q) {
-  // head tilt: everything above the collar bends around the neck, the body stays put
   q = rot(q, NECK, -uHead * smoothstep(162.0, 138.0, q.y));
-
-  // mane flare: the shards bristle outward, unevenly, around a rigid face
   if (uMane != 0.0) {
     vec2 d = q - MANE;
     float spikes = 0.55 + 0.9 * vnoise(vec2(atan(d.y, d.x) * 2.6, 4.0));
     float w = smoothstep(182.0, 60.0, q.y) * smoothstep(16.0, 30.0, distance(q, FACE));
     q = MANE + d / (1.0 + uMane * w * 0.32 * spikes);
   }
-
-  // mane sway, strongest at the tips
   float hw = smoothstep(175.0, 5.0, q.y);
   q.x -= uHair * hw * (0.65 + 0.35 * sin(q.y * 0.055));
   q.y -= uHair * 0.22 * hw * sin(q.x * 0.045);
@@ -217,15 +226,15 @@ vec2 bend(vec2 q) {
 }
 
 vec4 rig(vec2 q) {
+  vec4 b = torso(bend(q));
+  if (uHasArms < 0.5) return b;
   vec2 qL = armLeft(q);
   vec2 qR = armRight(q);
   vec4 l = armL(qL) > 0.0 ? cel(qL) : vec4(0.0);
   vec4 r = armL(qR) > 0.0 ? cel(qR) : vec4(0.0);
   vec4 arms = l + r * (1.0 - l.a);
-  vec4 b = torso(bend(q));
   bool joint = distance(q, SHOULDER_L) < 18.0 || distance(q, SHOULDER_R) < 18.0;
   if (joint) return b + arms * (1.0 - b.a);
-  // where an arm crosses the body or the mane, ink a violet line around it so it reads
   if (arms.a < 0.5 && b.a > 0.5 && (uArmL != 0.0 || uArmR != 0.0)) {
     float edge = max(max(armAlpha(q + vec2(1.8, 0.0)), armAlpha(q - vec2(1.8, 0.0))),
                      max(armAlpha(q + vec2(0.0, 1.8)), armAlpha(q - vec2(0.0, 1.8))));
@@ -234,29 +243,25 @@ vec4 rig(vec2 q) {
   return arms + b * (1.0 - arms.a);
 }
 
+// Lightweight alpha-only silhouette lookup for rim & afterimages (avoids full cel/grade inlining)
 float rigAlpha(vec2 q) {
-  return rig(q).a;
-}
-
-// What happens to the whole drawing: the teleport collapse, glitch slices, line boil.
-vec2 settle(vec2 p) {
-  vec2 q = p;
-
-  // teleport: squeeze into a vertical line of light
-  q.x = AXIS + (q.x - AXIS) / max(1.0 - uCollapse, 0.025);
-  q.y = 240.0 + (q.y - 240.0) / (1.0 + uCollapse * 0.4);
-
-  // relic-style slices
-  if (uGlitch > 0.0) {
-    float bh = mix(5.0, 26.0, hash(vec2(uGlitchSeed, 7.0)));
-    float band = floor(q.y / bh);
-    float on = step(1.0 - uGlitch * 0.6, hash(vec2(band, uGlitchSeed)));
-    q.x += on * (hash(vec2(band + 3.0, uGlitchSeed)) - 0.5) * 72.0 * uGlitch;
+  vec2 bq = bend(q);
+  float ba = 0.0;
+  if (!legsRigged()) {
+    ba = (uHasArms > 0.5 && armL(bq) > 0.0) ? 0.0 : tex(bq).a;
+  } else {
+    float kneeY = HIP + (KNEE - HIP) * thighScale();
+    vec2 qB = unsit(bq);
+    vec2 qL = unsit(rot(bq, vec2(KNEE_LX, kneeY), -uKickL));
+    vec2 qR = unsit(rot(bq, vec2(KNEE_RX, kneeY), uKickR));
+    float maskA = uHasArms > 0.5 ? armL(qB) : 0.0;
+    float aB = legL(qB) + legR(qB) + maskA > 0.0 ? 0.0 : tex(qB).a;
+    float aL = legL(qL) > 0.0 ? tex(qL).a : 0.0;
+    float aR = legR(qR) > 0.0 ? tex(qR).a : 0.0;
+    ba = max(aB, max(aL, aR));
   }
-
-  // boil: the line wobble you get when every drawing is redone by hand
-  q += (vec2(vnoise(q * 0.075 + uSeed * 13.7), vnoise(q * 0.075 + uSeed * 7.3 + 31.0)) - 0.5) * 2.0 * uBoil;
-  return q;
+  if (uHasArms < 0.5) return ba;
+  return max(ba, armAlpha(q));
 }
 
 void main() {
@@ -273,7 +278,6 @@ void main() {
   vec3 col = c.rgb;
   float a = c.a;
 
-  // chromatic split: red and blue channels pulled apart
   if (uSplit > 0.0) {
     vec4 cr = rig(q + vec2(uSplit, 0.0));
     vec4 cb = rig(q - vec2(uSplit, uSplit * 0.3));
@@ -281,7 +285,6 @@ void main() {
     a = max(a, max(cr.a, cb.a));
   }
 
-  // smear frame: two multiples of the head trailing where it came from
   if (uSmear != vec2(0.0)) {
     float hw = smoothstep(178.0, 140.0, q.y);
     for (int i = 1; i <= 2; i++) {
@@ -291,10 +294,9 @@ void main() {
     }
   }
 
-  // impact frame: flat silhouette
+  col = applyHue(col, a);
   col = mix(col, uSil.rgb * a, uSil.a);
 
-  // afterimages: the other minds in her, a green and a red copy pulled apart
   if (uEcho != vec2(0.0)) {
     float e1 = rigAlpha(q - uEcho) * (1.0 - a);
     col += vec3(0.21, 1.0, 0.48) * e1;
@@ -304,7 +306,6 @@ void main() {
     a += e2;
   }
 
-  // violet misregistration behind the figure
   float rim = rigAlpha(q - uMisreg) * (1.0 - a);
   col += uRim * rim;
   a += rim;
@@ -312,19 +313,478 @@ void main() {
   gl_FragColor = vec4(col, a) * uAlpha;
 }`;
 
+// Lightweight universal shader for arbitrary user characters (compiles in <10ms)
+const FRAG_CUSTOM = SHARED_HELPERS + `
+vec2 customWarp(vec2 q) {
+  vec2 p = q;
+  vec2 pivot = vec2(uFit.x + uFit.z * 0.5, uFit.y + uFit.w * 0.52);
+  float topW = smoothstep(uFit.y + uFit.w * 0.65, uFit.y + uFit.w * 0.12, p.y);
+  p = rot(p, pivot, -uHead * 0.45 * topW);
+  p.x -= uHair * 0.35 * topW;
+  if (uSit > 0.0) {
+    float sitY = uFit.y + uFit.w * 0.62;
+    if (p.y > sitY) {
+      float k = mix(1.0, 0.72, uSit);
+      p.y = sitY + (p.y - sitY) / k;
+    }
+  }
+  return p;
+}
+
+vec4 sampleChar(vec2 q) {
+  vec2 s = customWarp(q);
+  vec4 c = tex(s);
+  if (c.a <= 0.0) return vec4(0.0);
+  if (uGrade > 0.001) {
+    vec3 h = rgb2hsv(c.rgb);
+    h.y = min(1.0, h.y * (1.0 + 0.25 * uGrade));
+    h.z = min(1.0, h.z * (1.0 + 0.12 * uGrade));
+    c.rgb = hsv2rgb(h);
+  }
+  if (uSparkle > 0.001) {
+    float lit = smoothstep(0.2, 0.6, max(c.r, max(c.g, c.b))) * 0.55;
+    vec2 cell = floor(s / max(0.8, uPx * 1.2));
+    float star = step(0.978, hash(cell + 3.1)) * 0.85;
+    float tw = step(0.993, hash(cell + uSeed * 1.37));
+    c.rgb = mix(c.rgb, vec3(1.0, 0.95, 0.97), clamp((star + tw) * lit * uSparkle, 0.0, 1.0));
+  }
+  return vec4(c.rgb * c.a, c.a);
+}
+
+float charAlpha(vec2 q) {
+  return tex(customWarp(q)).a;
+}
+
+void main() {
+  vec2 p = vPx;
+
+  if (uDissolve > 0.0) {
+    vec2 g = rot(p, vec2(110.0, 210.0), 0.55);
+    vec2 cell = floor(g / vec2(16.0, 9.0));
+    if (hash(cell + floor(uGlitchSeed)) < uDissolve) discard;
+  }
+
+  vec2 q = settle(p);
+  vec4 c = sampleChar(q);
+  vec3 col = c.rgb;
+  float a = c.a;
+
+  if (uSplit > 0.0) {
+    vec4 cr = sampleChar(q + vec2(uSplit, 0.0));
+    vec4 cb = sampleChar(q - vec2(uSplit, uSplit * 0.3));
+    col = vec3(cr.r, col.g, cb.b);
+    a = max(a, max(cr.a, cb.a));
+  }
+
+  if (uSmear != vec2(0.0)) {
+    float hw = smoothstep(178.0, 140.0, q.y);
+    for (int i = 1; i <= 2; i++) {
+      vec4 m = sampleChar(q - uSmear * hw * float(i) * 0.5);
+      col += m.rgb * (1.0 - a);
+      a += m.a * (1.0 - a);
+    }
+  }
+
+  col = applyHue(col, a);
+  col = mix(col, uSil.rgb * a, uSil.a);
+
+  if (uEcho != vec2(0.0)) {
+    float e1 = charAlpha(q - uEcho) * (1.0 - a);
+    col += vec3(0.21, 1.0, 0.48) * e1;
+    a += e1;
+    float e2 = charAlpha(q + uEcho) * (1.0 - a);
+    col += vec3(1.0, 0.13, 0.32) * e2;
+    a += e2;
+  }
+
+  float rim = charAlpha(q - uMisreg) * (1.0 - a);
+  col += uRim * rim;
+  a += rim;
+
+  gl_FragColor = vec4(col, a) * uAlpha;
+}`;
+
+// Shared GLSL helpers for Parametric 2D Skeleton shaders (front & side kept separate so ANGLE/D3D11 compiles in <30ms)
+const RIGGED_COMMON = SHARED_HELPERS + `
+uniform vec2 uRigFace;
+uniform vec2 uRigNeck;
+uniform vec2 uRigShoulderL;
+uniform vec2 uRigElbowL;
+uniform vec2 uRigHandL;
+uniform vec2 uRigShoulderR;
+uniform vec2 uRigElbowR;
+uniform vec2 uRigHandR;
+uniform vec3 uRigArmRadii; // (shoulderRadius, elbowRadius, handRadius) in sprite px
+uniform vec2 uRigArmRest;  // (leftDropRad, rightDropRad) when character is drawn in T-Pose
+uniform float uRigHipY;
+uniform float uRigLegSplitX;
+uniform vec2 uRigKneeL;
+uniform vec2 uRigAnkleL;
+uniform vec2 uRigKneeR;
+uniform vec2 uRigAnkleR;
+uniform float uRigProfile; // front: 0.0; side: +1.0 = left, -1.0 = right
+
+vec4 sampleRigged(vec2 s) {
+  vec4 c = tex(s);
+  return vec4(c.rgb * c.a, c.a);
+}
+
+vec3 applyGradeSparkle(vec3 premul, float a, vec2 s) {
+  if (a <= 0.001) return premul;
+  vec3 rgb = premul / a;
+  if (uGrade > 0.001) {
+    vec3 h = rgb2hsv(rgb);
+    h.y = min(1.0, h.y * (1.0 + 0.25 * uGrade));
+    h.z = min(1.0, h.z * (1.0 + 0.12 * uGrade));
+    rgb = hsv2rgb(h);
+  }
+  if (uSparkle > 0.001) {
+    float lit = smoothstep(0.2, 0.6, max(rgb.r, max(rgb.g, rgb.b))) * 0.55;
+    vec2 cell = floor(s / max(0.8, uPx * 1.2));
+    float star = step(0.978, hash(cell + 3.1)) * 0.85;
+    float tw = step(0.993, hash(cell + uSeed * 1.37));
+    rgb = mix(rgb, vec3(1.0, 0.95, 0.97), clamp((star + tw) * lit * uSparkle, 0.0, 1.0));
+  }
+  return rgb * a;
+}
+
+float armMaskSeg(vec2 s, vec2 a, vec2 b, float rA, float rB, float startOff, float extEnd) {
+  vec2 ab = b - a;
+  float len = length(ab);
+  if (len < 4.0) return 0.0;
+  vec2 dir = ab / len;
+  vec2 v = s - a;
+  float along = dot(v, dir);
+  float t = clamp(along / len, 0.0, 1.0);
+  float startFade = startOff >= 0.0
+    ? smoothstep(startOff, startOff + max(4.0, rA * 0.55), along)
+    : smoothstep(startOff, 0.08 * len, along);
+  float endFade = 1.0 - smoothstep(extEnd * len, (extEnd + 0.18) * len, along);
+  if (startFade <= 0.0 || endFade <= 0.0) return 0.0;
+  float perp = length(v - dir * clamp(along, 0.0, len * extEnd));
+  float rad = mix(rA, rB, t);
+  return (1.0 - smoothstep(max(0.8, rad - 1.4), rad + 1.4, perp)) * startFade * endFade;
+}
+
+float armMaskDraw(vec2 s, vec2 sh, vec2 el, vec2 ha, float sideSign) {
+  float rS = uRigArmRadii.x;
+  float shCap = 1.0 - smoothstep(max(0.8, rS - 1.4), rS + 1.4, length(s - sh));
+  float cap = max(
+    shCap,
+    max(
+      armMaskSeg(s, sh, el, rS, uRigArmRadii.y, -rS * 0.5, 1.04),
+      armMaskSeg(s, el, ha, uRigArmRadii.y, uRigArmRadii.z, -uRigArmRadii.y * 0.45, 1.16)
+    )
+  );
+  if (cap <= 0.0) return 0.0;
+  if (sideSign != 0.0) {
+    float innerLimit = sh.x - sideSign * (rS * 0.30);
+    float sideFade = sideSign < 0.0
+      ? 1.0 - smoothstep(innerLimit - 2.0, innerLimit + 2.0, s.x)
+      : smoothstep(innerLimit - 2.0, innerLimit + 2.0, s.x);
+    cap *= sideFade;
+  }
+  return cap;
+}
+
+float armMaskErase(vec2 s, vec2 sh, vec2 el, vec2 ha, float sideSign) {
+  float rS = uRigArmRadii.x;
+  float cap = max(
+    armMaskSeg(s, sh, el, rS, uRigArmRadii.y, rS * 0.18, 1.04),
+    armMaskSeg(s, el, ha, uRigArmRadii.y, uRigArmRadii.z, -uRigArmRadii.y * 0.45, 1.16)
+  );
+  if (cap <= 0.0) return 0.0;
+  float alongUpper = dot(s - sh, normalize(el - sh + vec2(1e-4, 0.0)));
+  float topProtect = mix(
+    smoothstep(sh.y - rS * 0.45, sh.y + rS * 0.15, s.y),
+    1.0,
+    smoothstep(rS * 0.5, rS * 1.6, alongUpper)
+  );
+  cap *= topProtect;
+  if (sideSign != 0.0) {
+    float innerLimit = sh.x + sideSign * (rS * 0.02);
+    float sideFade = sideSign < 0.0
+      ? 1.0 - smoothstep(innerLimit - 3.0, innerLimit + 3.0, s.x)
+      : smoothstep(innerLimit - 3.0, innerLimit + 3.0, s.x);
+    cap *= sideFade;
+  }
+  return cap;
+}
+
+vec2 stretchSeg(vec2 s, vec2 sh, vec2 ha, float k) {
+  if (abs(k - 1.0) < 0.001) return s;
+  vec2 dir = normalize(ha - sh + vec2(1e-4, 0.0));
+  vec2 v = s - sh;
+  float along = dot(v, dir);
+  return sh + dir * (along / k) + (v - dir * along);
+}
+
+vec2 bendForearm(vec2 q, vec2 el, vec2 ha, float bendAng) {
+  if (abs(bendAng) < 0.001) return q;
+  vec2 dirFore = normalize(ha - el + vec2(1e-4, 0.0));
+  float blendR = max(2.0, uRigArmRadii.y * 0.45);
+  float foreW = smoothstep(-blendR, blendR, dot(q - el, dirFore));
+  return rot(q, el, bendAng * foreW);
+}
+
+vec2 armSidePos(vec2 q, vec2 sh, vec2 el, vec2 ha, float uArmAng, float restAng, float longK, float dirSign) {
+  float a = uArmAng + restAng;
+  vec2 q1 = stretchSeg(rot(q, sh, -dirSign * a), sh, ha, longK);
+  float restBend = restAng < -0.1 ? 0.16 : 0.0;
+  float bend = clamp(uArmAng * 0.42 + restBend, -0.14, 0.55);
+  return bendForearm(q1, el, ha, -dirSign * bend);
+}
+
+float thighScale() { return mix(1.0, 0.36, uSit); }
+bool legsActive() { return uSit > 0.0 || uKickL != 0.0 || uKickR != 0.0; }
+bool armsActive() {
+  return abs(uArmL + uRigArmRest.x) > 0.001
+      || abs(uArmR + uRigArmRest.y) > 0.001
+      || abs(uLongL - 1.0) > 0.001
+      || abs(uLongR - 1.0) > 0.001;
+}
+
+vec2 bendRig(vec2 q) {
+  q = rot(q, uRigNeck, -uHead * smoothstep(uRigNeck.y + 14.0, uRigNeck.y - 16.0, q.y));
+  if (uMane != 0.0) {
+    vec2 d = q - uRigFace;
+    float w = smoothstep(uRigNeck.y + 12.0, uFit.y + 8.0, q.y) * smoothstep(12.0, 26.0, length(d));
+    q = uRigFace + d / (1.0 + uMane * w * 0.22);
+  }
+  float hw = smoothstep(uRigNeck.y + 18.0, uFit.y + 4.0, q.y);
+  q.x -= uHair * hw * (0.5 + 0.25 * sin(q.y * 0.05));
+  return q;
+}
+`;
+
+const RIGGED_MAIN = `
+void main() {
+  vec2 p = vPx;
+
+  if (uDissolve > 0.0) {
+    vec2 g = rot(p, vec2(110.0, 210.0), 0.55);
+    vec2 cell = floor(g / vec2(16.0, 9.0));
+    if (hash(cell + floor(uGlitchSeed)) < uDissolve) discard;
+  }
+
+  vec2 q = settle(p);
+  vec4 c = rigChar(q);
+  vec3 col = c.rgb;
+  float a = c.a;
+
+  if (uSplit > 0.0) {
+    vec4 cr = sampleRigged(bendRig(q + vec2(uSplit, 0.0)));
+    vec4 cb = sampleRigged(bendRig(q - vec2(uSplit, uSplit * 0.3)));
+    col = vec3(cr.r, col.g, cb.b);
+    a = max(a, max(cr.a, cb.a));
+  }
+
+  if (uSmear != vec2(0.0)) {
+    float hw = smoothstep(uRigNeck.y + 18.0, uRigNeck.y - 16.0, q.y);
+    for (int i = 1; i <= 2; i++) {
+      vec4 m = sampleRigged(bendRig(q - uSmear * hw * float(i) * 0.5));
+      col += m.rgb * (1.0 - a);
+      a += m.a * (1.0 - a);
+    }
+  }
+
+  col = applyGradeSparkle(col, a, q);
+  col = applyHue(col, a);
+  col = mix(col, uSil.rgb * a, uSil.a);
+
+  if (uEcho != vec2(0.0)) {
+    float e1 = rigCharAlpha(q - uEcho) * (1.0 - a);
+    col += vec3(0.21, 1.0, 0.48) * e1;
+    a += e1;
+    float e2 = rigCharAlpha(q + uEcho) * (1.0 - a);
+    col += vec3(1.0, 0.13, 0.32) * e2;
+    a += e2;
+  }
+
+  float rim = rigCharAlpha(q - uMisreg) * (1.0 - a);
+  col += uRim * rim;
+  a += rim;
+
+  gl_FragColor = vec4(col, a) * uAlpha;
+}`;
+
+const FRAG_RIGGED = RIGGED_COMMON + `
+float armMaskAll(vec2 s) {
+  return max(armMaskErase(s, uRigShoulderL, uRigElbowL, uRigHandL, -1.0),
+             armMaskErase(s, uRigShoulderR, uRigElbowR, uRigHandR, 1.0));
+}
+
+float kneeLY() { return max(uRigHipY + 14.0, uRigKneeL.y); }
+float kneeRY() { return max(uRigHipY + 14.0, uRigKneeR.y); }
+float kneeBaseY() { return (kneeLY() + kneeRY()) * 0.5; }
+
+vec2 unsitRig(vec2 q) {
+  if (uSit <= 0.0 || q.y <= uRigHipY) return q;
+  float ky = kneeBaseY();
+  float thigh = ky - uRigHipY;
+  float c = thighScale();
+  if (q.y <= uRigHipY + thigh * c) q.y = uRigHipY + (q.y - uRigHipY) / c;
+  else q.y += thigh * (1.0 - c);
+  return q;
+}
+
+float legSplitAt(float y) {
+  float kBase = kneeBaseY();
+  float aBase = max(kBase + 10.0, (uRigAnkleL.y + uRigAnkleR.y) * 0.5);
+  float t = smoothstep(kBase, aBase, y);
+  return mix(uRigLegSplitX, (uRigAnkleL.x + uRigAnkleR.x) * 0.5, t * 0.65);
+}
+
+vec2 bendFoot(vec2 q, vec2 ankle, float ang) {
+  if (abs(ang) < 0.001) return q;
+  float ay = max(kneeBaseY() + 8.0, ankle.y);
+  float w = smoothstep(ay - 4.0, ay + 4.0, q.y);
+  return rot(q, vec2(ankle.x, ay), ang * w);
+}
+
+float legLMask(vec2 s) { return step(kneeLY() - 6.0, s.y) * (1.0 - step(legSplitAt(s.y), s.x)); }
+float legRMask(vec2 s) { return step(kneeRY() - 6.0, s.y) * step(legSplitAt(s.y), s.x); }
+
+vec4 torsoRig(vec2 q, bool hideArms) {
+  if (!legsActive()) {
+    float maskA = hideArms ? armMaskAll(q) : 0.0;
+    float erase = smoothstep(0.04, 0.45, maskA);
+    return erase >= 0.999 ? vec4(0.0) : sampleRigged(q) * (1.0 - erase);
+  }
+  float kLY = uRigHipY + (kneeLY() - uRigHipY) * thighScale();
+  float kRY = uRigHipY + (kneeRY() - uRigHipY) * thighScale();
+  vec2 qB = unsitRig(q);
+  vec2 qL = unsitRig(bendFoot(rot(q, vec2(uRigKneeL.x, kLY), -uKickL), uRigAnkleL, uKickL * 0.35));
+  vec2 qR = unsitRig(bendFoot(rot(q, vec2(uRigKneeR.x, kRY), uKickR), uRigAnkleR, -uKickR * 0.35));
+  float maskA = hideArms ? armMaskAll(qB) : 0.0;
+  float erase = smoothstep(0.04, 0.45, maskA);
+  vec4 b = (legLMask(qB) + legRMask(qB) > 0.0 || erase >= 0.999) ? vec4(0.0) : sampleRigged(qB) * (1.0 - erase);
+  vec4 l = legLMask(qL) > 0.0 ? sampleRigged(qL) : vec4(0.0);
+  vec4 r = legRMask(qR) > 0.0 ? sampleRigged(qR) : vec4(0.0);
+  vec4 c = l + b * (1.0 - l.a);
+  return r + c * (1.0 - r.a);
+}
+
+vec4 rigChar(vec2 q) {
+  bool moveArms = armsActive();
+  vec4 b = torsoRig(bendRig(q), moveArms);
+  if (!moveArms) return b;
+  vec2 qL = armSidePos(q, uRigShoulderL, uRigElbowL, uRigHandL, uArmL, uRigArmRest.x, uLongL, 1.0);
+  vec2 qR = armSidePos(q, uRigShoulderR, uRigElbowR, uRigHandR, uArmR, uRigArmRest.y, uLongR, -1.0);
+  float mL = armMaskDraw(qL, uRigShoulderL, uRigElbowL, uRigHandL, -1.0);
+  float mR = armMaskDraw(qR, uRigShoulderR, uRigElbowR, uRigHandR, 1.0);
+  vec4 l = mL > 0.05 ? sampleRigged(qL) * mL : vec4(0.0);
+  vec4 r = mR > 0.05 ? sampleRigged(qR) * mR : vec4(0.0);
+  vec4 arms = l + r * (1.0 - l.a);
+  bool joint = distance(q, uRigShoulderL) < max(8.0, uRigArmRadii.x * 0.72)
+            || distance(q, uRigShoulderR) < max(8.0, uRigArmRadii.x * 0.72);
+  if (joint) return b + arms * (1.0 - b.a);
+  return arms + b * (1.0 - arms.a);
+}
+
+float rigCharAlpha(vec2 q) {
+  return tex(bendRig(q)).a;
+}` + RIGGED_MAIN;
+
+// Lean side-profile shader: expects active side joints in *L uniforms and uRigProfile = +1 (left) or -1 (right)
+const FRAG_RIGGED_SIDE = RIGGED_COMMON + `
+float kneeSY() { return max(uRigHipY + 14.0, uRigKneeL.y); }
+bool sideWalk() { return uSit <= 0.01 && (uKickL != 0.0 || uKickR != 0.0); }
+
+vec2 unsitSide(vec2 q) {
+  if (uSit <= 0.0 || q.y <= uRigHipY) return q;
+  float ky = kneeSY();
+  float thigh = ky - uRigHipY;
+  float c = thighScale();
+  if (q.y <= uRigHipY + thigh * c) q.y = uRigHipY + (q.y - uRigHipY) / c;
+  else q.y += thigh * (1.0 - c);
+  return q;
+}
+
+vec2 sideLegCoords(vec2 q, float ky, float thighAng, float kneeAng) {
+  vec2 hipPivot = vec2(uRigKneeL.x, uRigHipY);
+  vec2 q1 = rot(q, hipPivot, -uRigProfile * thighAng);
+  float kW = smoothstep(ky - 5.0, ky + 4.0, q1.y);
+  vec2 q2 = rot(q1, vec2(uRigKneeL.x, ky), -uRigProfile * kneeAng * kW);
+  float ay = max(ky + 8.0, uRigAnkleL.y);
+  float fW = smoothstep(ay - 4.0, ay + 4.0, q2.y);
+  return rot(q2, vec2(uRigAnkleL.x, ay), uRigProfile * (thighAng + kneeAng * 0.5) * 0.35 * fW);
+}
+
+vec4 torsoSide(vec2 bq, bool moveArms) {
+  vec2 qB = unsitSide(bq);
+  float maskA = moveArms ? armMaskErase(qB, uRigShoulderL, uRigElbowL, uRigHandL, 0.0) : 0.0;
+  float armErase = smoothstep(0.04, 0.45, maskA);
+  if (!legsActive()) {
+    return armErase >= 0.999 ? vec4(0.0) : sampleRigged(qB) * (1.0 - armErase);
+  }
+  float ky = kneeSY();
+  if (sideWalk()) {
+    float kNear = uRigProfile > 0.0 ? uKickL : uKickR;
+    float kFar = uRigProfile > 0.0 ? uKickR : uKickL;
+    vec2 qNear = sideLegCoords(bq, ky, kNear * 1.15, -max(0.0, -kNear * 0.8 + 0.14));
+    vec2 qFar = sideLegCoords(bq, ky, kFar * 1.15, -max(0.0, -kFar * 0.8 + 0.14));
+    float mNear = smoothstep(uRigHipY - 3.0, uRigHipY + 4.0, qNear.y);
+    float mFar = smoothstep(uRigHipY - 3.0, uRigHipY + 4.0, qFar.y);
+    vec4 lNear = mNear > 0.02 ? sampleRigged(qNear) * mNear : vec4(0.0);
+    vec4 lFar = mFar > 0.02 ? sampleRigged(qFar) * mFar : vec4(0.0);
+    lFar.rgb *= 0.76;
+    float erase = max(armErase, smoothstep(uRigHipY - 1.0, uRigHipY + 7.0, bq.y));
+    vec4 b = erase >= 0.999 ? vec4(0.0) : sampleRigged(bq) * (1.0 - erase);
+    vec4 bodyAndFar = b + lFar * (1.0 - b.a);
+    return bq.y < uRigHipY + 4.0
+      ? bodyAndFar + lNear * (1.0 - bodyAndFar.a)
+      : lNear + bodyAndFar * (1.0 - lNear.a);
+  }
+  float kY = uRigHipY + (ky - uRigHipY) * thighScale();
+  float kSit = uRigProfile > 0.0 ? (uKickL - uKickR) * 0.65 : (uKickR - uKickL) * 0.65;
+  vec2 qL = unsitSide(rot(bq, vec2(uRigKneeL.x, kY), kSit));
+  vec4 b = (step(ky - 6.0, qB.y) > 0.0 || armErase >= 0.999) ? vec4(0.0) : sampleRigged(qB) * (1.0 - armErase);
+  vec4 l = step(ky - 6.0, qL.y) > 0.0 ? sampleRigged(qL) : vec4(0.0);
+  return l + b * (1.0 - l.a);
+}
+
+vec4 rigChar(vec2 q) {
+  bool moveArms = armsActive();
+  vec4 res = torsoSide(bendRig(q), moveArms);
+  if (!moveArms) return res;
+  float nearAng = uRigProfile > 0.0 ? uArmL : uArmR;
+  float farAng = uRigProfile > 0.0 ? uArmR : uArmL;
+  float nearLong = uRigProfile > 0.0 ? uLongL : uLongR;
+  float farLong = uRigProfile > 0.0 ? uLongR : uLongL;
+  if (abs(uArmL - uArmR) > 0.02) {
+    vec2 qFar = armSidePos(q, uRigShoulderL, uRigElbowL, uRigHandL, farAng, uRigArmRest.x, farLong, uRigProfile);
+    float mFar = armMaskDraw(qFar, uRigShoulderL, uRigElbowL, uRigHandL, 0.0);
+    vec4 armFar = mFar > 0.05 ? sampleRigged(qFar) * mFar : vec4(0.0);
+    armFar.rgb *= 0.76;
+    res = res + armFar * (1.0 - res.a);
+  }
+  vec2 qNear = armSidePos(q, uRigShoulderL, uRigElbowL, uRigHandL, nearAng, uRigArmRest.x, nearLong, uRigProfile);
+  float mNear = armMaskDraw(qNear, uRigShoulderL, uRigElbowL, uRigHandL, 0.0);
+  vec4 armNear = mNear > 0.05 ? sampleRigged(qNear) * mNear : vec4(0.0);
+  bool joint = distance(q, uRigShoulderL) < max(8.0, uRigArmRadii.x * 0.72);
+  return joint ? res + armNear * (1.0 - res.a) : armNear + res * (1.0 - armNear.a);
+}
+
+float rigCharAlpha(vec2 q) {
+  return tex(bendRig(q)).a;
+}` + RIGGED_MAIN;
+
 const UNIFORMS = [
-  'uView', 'uPad', 'uTex', 'uSize', 'uSeed', 'uBoil', 'uHair', 'uHead', 'uMane', 'uArmL', 'uArmR', 'uLongL', 'uLongR',
+  'uView', 'uPad', 'uTex', 'uSize', 'uFit', 'uHasArms', 'uHueShift',
+  'uSeed', 'uBoil', 'uHair', 'uHead', 'uMane', 'uArmL', 'uArmR', 'uLongL', 'uLongR',
   'uSit', 'uKickL', 'uKickR',
   'uSmear', 'uEcho', 'uGlitch', 'uGlitchSeed',
   'uSplit', 'uCollapse', 'uDissolve', 'uSparkle', 'uGrade', 'uSil', 'uMisreg', 'uRim', 'uAlpha', 'uPx',
+  'uRigFace', 'uRigNeck', 'uRigShoulderL', 'uRigElbowL', 'uRigHandL', 'uRigShoulderR', 'uRigElbowR', 'uRigHandR',
+  'uRigArmRadii', 'uRigArmRest', 'uRigHipY', 'uRigLegSplitX', 'uRigKneeL', 'uRigAnkleL', 'uRigKneeR', 'uRigAnkleR', 'uRigProfile',
 ];
 
 export const SPRITE = {
   width: 240, height: 420, pad: 56,
   head: { x: 116, y: 132 },
   feet: { x: 128, y: 418 },
-  hip: 232, // where she sits
-  // the reaching arm, as in the shader; the right arm is it mirrored around x = mirror / 2
+  hip: 232,
   shoulder: { x: 98, y: 168 },
   hand: { x: 24, y: 212 },
   mirror: 234,
@@ -336,13 +796,47 @@ export const SPRITE = {
   },
 };
 
+export function computeSpriteFit(image, rigMode = 'capri') {
+  const iw = image?.naturalWidth || image?.width || SPRITE.width;
+  const ih = image?.naturalHeight || image?.height || SPRITE.height;
+  if (rigMode !== 'custom' && rigMode !== 'rigged' && iw <= SPRITE.width && ih === SPRITE.height) {
+    return { ox: 0, oy: 0, sw: iw, sh: ih };
+  }
+  const scale = Math.min(SPRITE.width / iw, (SPRITE.height - 6) / ih);
+  const sw = iw * scale;
+  const sh = ih * scale;
+  const ox = (SPRITE.width - sw) * 0.5;
+  const oy = SPRITE.feet.y - sh;
+  return { ox, oy, sw, sh };
+}
+
+export function normalizeSpritesInput(imageOrSprites) {
+  if (imageOrSprites && typeof imageOrSprites === 'object' && 'front' in imageOrSprites) {
+    return {
+      front: imageOrSprites.front,
+      left: imageOrSprites.left || null,
+      right: imageOrSprites.right || null,
+    };
+  }
+  return { front: imageOrSprites, left: null, right: null };
+}
+
 export class SpriteRenderer {
-  constructor(canvas, image) {
+  constructor(canvas, imageOrSprites, skin = null) {
     this.canvas = canvas;
-    this.image = image;
+    this.sprites = normalizeSpritesInput(imageOrSprites);
+    this.image = this.sprites.front;
+    this.angle = 'front';
     this.scale = null;
+    this.tex = null;
+    this.textures = {};
+    this.fits = {};
+    this.programs = {};
+    this.activeKey = null;
+    this.skinConfig = this.normalizeSkin(skin);
+    this.refreshFits();
+    this.fit = this.fits.front;
     this.setup();
-    // the GPU can be reset (waking from sleep, a driver update): without this she'd stay gone
     canvas.addEventListener('webglcontextlost', (e) => e.preventDefault());
     canvas.addEventListener('webglcontextrestored', () => {
       this.setup();
@@ -350,14 +844,37 @@ export class SpriteRenderer {
     });
   }
 
-  // Her shader and picture on the GPU (again, after a reset).
-  setup() {
-    const gl = this.canvas.getContext('webgl', { premultipliedAlpha: true, alpha: true, antialias: false });
-    if (!gl) throw new Error('WebGL unavailable');
-    this.gl = gl;
+  refreshFits() {
+    const mode = this.skinConfig.rigMode;
+    this.fits = {
+      front: computeSpriteFit(this.sprites.front, mode),
+      left: this.sprites.left ? computeSpriteFit(this.sprites.left, mode) : null,
+      right: this.sprites.right ? computeSpriteFit(this.sprites.right, mode) : null,
+    };
+    this.fit = this.fits[this.angle] || this.fits.front;
+  }
 
+  normalizeSkin(skin) {
+    const rigMode = skin?.rigMode || 'capri';
+    const sh = skin?.shader || {};
+    const rim = Array.isArray(sh.rim) && sh.rim.length === 3 ? sh.rim : [0.48, 0.24, 1.0];
+    const programKey = rigMode === 'rigged' ? 'rigged' : (rigMode === 'custom' ? 'custom' : 'capri');
+    return {
+      rigMode,
+      programKey,
+      hasArms: rigMode === 'capri' ? 1 : 0,
+      gradeScale: typeof sh.grade === 'number' ? sh.grade : 1,
+      sparkleScale: typeof sh.sparkle === 'number' ? sh.sparkle : 1,
+      hueShift: typeof sh.hueShift === 'number' ? sh.hueShift : 0,
+      rim,
+      rig: normalizeRig(skin?.rig),
+    };
+  }
+
+  compileProgram(fragSrc) {
+    const { gl } = this;
     const prog = gl.createProgram();
-    for (const [type, src] of [[gl.VERTEX_SHADER, VERT], [gl.FRAGMENT_SHADER, FRAG]]) {
+    for (const [type, src] of [[gl.VERTEX_SHADER, VERT], [gl.FRAGMENT_SHADER, fragSrc]]) {
       const sh = gl.createShader(type);
       gl.shaderSource(sh, src);
       gl.compileShader(sh);
@@ -366,35 +883,211 @@ export class SpriteRenderer {
     }
     gl.linkProgram(prog);
     if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(prog));
-    gl.useProgram(prog);
+    const u = {};
+    for (const name of UNIFORMS) u[name] = gl.getUniformLocation(prog, name);
+    const aPos = gl.getAttribLocation(prog, 'aPos');
+    return { prog, u, aPos };
+  }
 
-    const buf = gl.createBuffer();
-    gl.bindBuffer(gl.ARRAY_BUFFER, buf);
-    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
-    const loc = gl.getAttribLocation(prog, 'aPos');
-    gl.enableVertexAttribArray(loc);
-    gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
+  targetProgramKey() {
+    if (this.skinConfig.rigMode !== 'rigged') return this.skinConfig.programKey;
+    return this.angle === 'front' ? 'rigged' : 'rigged-side';
+  }
 
-    this.u = {};
-    for (const name of UNIFORMS) this.u[name] = gl.getUniformLocation(prog, name);
-
-    const tex = gl.createTexture();
-    gl.bindTexture(gl.TEXTURE_2D, tex);
-    gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
-    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, this.image);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+  useProgram(key) {
+    const { gl } = this;
+    if (!this.programs[key]) {
+      const frag = key === 'rigged' ? FRAG_RIGGED
+        : key === 'rigged-side' ? FRAG_RIGGED_SIDE
+          : (key === 'custom' ? FRAG_CUSTOM : FRAG_CAPRI);
+      this.programs[key] = this.compileProgram(frag);
+    }
+    const entry = this.programs[key];
+    this.activeKey = key;
+    this.u = entry.u;
+    gl.useProgram(entry.prog);
+    gl.bindBuffer(gl.ARRAY_BUFFER, this.buf);
+    gl.enableVertexAttribArray(entry.aPos);
+    gl.vertexAttribPointer(entry.aPos, 2, gl.FLOAT, false, 0, 0);
 
     gl.uniform1i(this.u.uTex, 0);
     gl.uniform2f(this.u.uSize, SPRITE.width, SPRITE.height);
     gl.uniform1f(this.u.uPad, SPRITE.pad);
     gl.uniform2f(this.u.uView, SPRITE.width + SPRITE.pad * 2, SPRITE.height + SPRITE.pad * 2);
+    if (this.scale) {
+      const dpr = window.devicePixelRatio || 1;
+      gl.uniform1f(this.u.uPx, 1 / (this.scale * dpr));
+    }
+    this.applySkinUniforms();
+  }
+
+  setup() {
+    const gl = this.canvas.getContext('webgl', { premultipliedAlpha: true, alpha: true, antialias: false });
+    if (!gl) throw new Error('WebGL unavailable');
+    this.gl = gl;
+    this.programs = {};
+    this.activeKey = null;
+
+    this.buf = gl.createBuffer();
+    gl.bindBuffer(gl.ARRAY_BUFFER, this.buf);
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
+
+    this.textures = {};
+    this.uploadAllTextures();
+    this.useProgram(this.targetProgramKey());
     gl.clearColor(0, 0, 0, 0);
   }
 
-  // css size of the canvas for a given sprite scale
+  uploadTextureTo(tex, image) {
+    const { gl } = this;
+    gl.bindTexture(gl.TEXTURE_2D, tex);
+    gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, image);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+  }
+
+  uploadAllTextures() {
+    const { gl } = this;
+    for (const key of ['front', 'left', 'right']) {
+      const img = this.sprites[key];
+      if (!img) {
+        if (this.textures[key]) {
+          gl.deleteTexture(this.textures[key]);
+          delete this.textures[key];
+        }
+        continue;
+      }
+      if (!this.textures[key]) this.textures[key] = gl.createTexture();
+      this.uploadTextureTo(this.textures[key], img);
+    }
+    const active = this.textures[this.angle] ? this.angle : 'front';
+    this.angle = active;
+    this.tex = this.textures[active];
+    this.fit = this.fits[active] || this.fits.front;
+    if (this.tex) gl.bindTexture(gl.TEXTURE_2D, this.tex);
+  }
+
+  setAngle(angle) {
+    const target = this.textures[angle] ? angle : 'front';
+    if (target === this.angle && this.tex === this.textures[target]) return;
+    this.angle = target;
+    this.tex = this.textures[target];
+    this.fit = this.fits[target] || this.fits.front;
+    if (this.gl && this.tex) {
+      this.gl.bindTexture(this.gl.TEXTURE_2D, this.tex);
+      const prog = this.targetProgramKey();
+      if (this.activeKey !== prog) {
+        this.useProgram(prog);
+      } else {
+        if (this.u?.uFit) this.gl.uniform4f(this.u.uFit, this.fit.ox, this.fit.oy, this.fit.sw, this.fit.sh);
+        this.applyRigUniforms();
+      }
+    }
+  }
+
+  activeAngleRig() {
+    const r = this.skinConfig?.rig || {};
+    if (this.angle === 'left') {
+      if (r.left) return r.left;
+      if (r.right) return mirrorAngleRig(r.right, 'left');
+    } else if (this.angle === 'right') {
+      if (r.right) return r.right;
+      if (r.left) return mirrorAngleRig(r.left, 'right');
+    }
+    if (r.front) {
+      if (this.angle === 'front') return r.front;
+      const sideFb = defaultAngleRig(this.angle);
+      return normalizeAngleRig({
+        ...sideFb,
+        face: { x: sideFb.face.x, y: r.front.face.y },
+        neck: { x: sideFb.neck.x, y: r.front.neck.y },
+        armRadius: r.front.armRadius,
+        hipY: r.front.hipY,
+      }, this.angle);
+    }
+    return defaultAngleRig(this.angle);
+  }
+
+  applyRigUniforms() {
+    const { gl, u, fit } = this;
+    if (!gl || !u || !u.uRigNeck || !fit) return;
+    const ar = this.activeAngleRig();
+    const px = (nx) => fit.ox + nx * fit.sw;
+    const py = (ny) => fit.oy + ny * fit.sh;
+    const isSide = this.angle === 'left' || this.angle === 'right';
+    const isRight = this.angle === 'right';
+    const sh = isRight ? ar.shoulderR : ar.shoulderL;
+    const el = isRight ? ar.elbowR : ar.elbowL;
+    const ha = isRight ? ar.handR : ar.handL;
+    const kn = isRight ? ar.kneeR : ar.kneeL;
+    const an = isRight ? ar.ankleR : ar.ankleL;
+
+    gl.uniform2f(u.uRigFace, px(ar.face.x), py(ar.face.y));
+    gl.uniform2f(u.uRigNeck, px(ar.neck.x), py(ar.neck.y));
+    gl.uniform2f(u.uRigShoulderL, px(sh.x), py(sh.y));
+    gl.uniform2f(u.uRigElbowL, px(el.x), py(el.y));
+    gl.uniform2f(u.uRigHandL, px(ha.x), py(ha.y));
+    gl.uniform2f(u.uRigShoulderR, px(ar.shoulderR.x), py(ar.shoulderR.y));
+    gl.uniform2f(u.uRigElbowR, px(ar.elbowR.x), py(ar.elbowR.y));
+    gl.uniform2f(u.uRigHandR, px(ar.handR.x), py(ar.handR.y));
+    gl.uniform3f(
+      u.uRigArmRadii,
+      (ar.shoulderRadius ?? ar.armRadius) * fit.sw,
+      (ar.elbowRadius ?? ar.armRadius) * fit.sw,
+      (ar.handRadius ?? ar.armRadius) * fit.sw,
+    );
+    let restL = 0;
+    let restR = 0;
+    if (ar.tPose) {
+      if (this.angle === 'front' || this.angle === 'left') {
+        const target = this.angle === 'left' ? 1.22 : 1.08;
+        const drawnDownL = Math.atan2(ar.handL.y - ar.shoulderL.y, -(ar.handL.x - ar.shoulderL.x));
+        restL = -Math.max(0.2, Math.min(1.32, target - drawnDownL));
+      }
+      if (this.angle === 'front' || this.angle === 'right') {
+        const target = this.angle === 'right' ? 1.22 : 1.08;
+        const drawnDownR = Math.atan2(ar.handR.y - ar.shoulderR.y, ar.handR.x - ar.shoulderR.x);
+        restR = -Math.max(0.2, Math.min(1.32, target - drawnDownR));
+      }
+    }
+    gl.uniform2f(u.uRigArmRest, isRight ? restR : restL, restR);
+    gl.uniform1f(u.uRigHipY, py(ar.hipY));
+    gl.uniform1f(u.uRigLegSplitX, px(ar.legSplitX));
+    gl.uniform2f(u.uRigKneeL, px(kn.x), py(kn.y));
+    gl.uniform2f(u.uRigAnkleL, px(an.x), py(an.y));
+    gl.uniform2f(u.uRigKneeR, px(ar.kneeR.x), py(ar.kneeR.y));
+    gl.uniform2f(u.uRigAnkleR, px(ar.ankleR.x), py(ar.ankleR.y));
+    gl.uniform1f(u.uRigProfile, isSide ? (this.angle === 'left' ? 1 : -1) : 0);
+  }
+
+  applySkinUniforms() {
+    const { gl, u, fit, skinConfig } = this;
+    if (!gl || !u) return;
+    gl.uniform4f(u.uFit, fit.ox, fit.oy, fit.sw, fit.sh);
+    if (u.uHasArms) gl.uniform1f(u.uHasArms, skinConfig.hasArms);
+    if (u.uHueShift) gl.uniform1f(u.uHueShift, skinConfig.hueShift);
+    this.applyRigUniforms();
+  }
+
+  setImage(imageOrSprites, skin = null) {
+    this.sprites = normalizeSpritesInput(imageOrSprites);
+    this.image = this.sprites.front;
+    this.skinConfig = this.normalizeSkin(skin);
+    this.refreshFits();
+    if (this.gl) {
+      this.uploadAllTextures();
+      const prog = this.targetProgramKey();
+      if (this.activeKey !== prog) {
+        this.useProgram(prog);
+      } else {
+        this.applySkinUniforms();
+      }
+    }
+  }
+
   static cssSize(scale) {
     return {
       width: Math.round((SPRITE.width + SPRITE.pad * 2) * scale),
@@ -415,20 +1108,20 @@ export class SpriteRenderer {
   }
 
   draw(s) {
-    const { gl, u } = this;
+    const { gl, u, skinConfig } = this;
     gl.clear(gl.COLOR_BUFFER_BIT);
     gl.uniform1f(u.uSeed, s.seed);
     gl.uniform1f(u.uBoil, s.boil);
     gl.uniform1f(u.uHair, s.hair);
     gl.uniform1f(u.uHead, s.head);
-    gl.uniform1f(u.uMane, s.mane);
-    gl.uniform1f(u.uArmL, s.armL);
-    gl.uniform1f(u.uArmR, s.armR);
-    gl.uniform1f(u.uLongL, s.longL);
-    gl.uniform1f(u.uLongR, s.longR);
+    if (u.uMane) gl.uniform1f(u.uMane, s.mane);
+    if (u.uArmL) gl.uniform1f(u.uArmL, s.armL);
+    if (u.uArmR) gl.uniform1f(u.uArmR, s.armR);
+    if (u.uLongL) gl.uniform1f(u.uLongL, s.longL);
+    if (u.uLongR) gl.uniform1f(u.uLongR, s.longR);
     gl.uniform1f(u.uSit, s.sit);
-    gl.uniform1f(u.uKickL, s.kickL);
-    gl.uniform1f(u.uKickR, s.kickR);
+    if (u.uKickL) gl.uniform1f(u.uKickL, s.kickL);
+    if (u.uKickR) gl.uniform1f(u.uKickR, s.kickR);
     gl.uniform2f(u.uSmear, s.smear[0], s.smear[1]);
     gl.uniform2f(u.uEcho, s.echo[0], s.echo[1]);
     gl.uniform1f(u.uGlitch, s.glitch);
@@ -436,11 +1129,11 @@ export class SpriteRenderer {
     gl.uniform1f(u.uSplit, s.split);
     gl.uniform1f(u.uCollapse, s.collapse);
     gl.uniform1f(u.uDissolve, s.dissolve);
-    gl.uniform1f(u.uSparkle, s.sparkle);
-    gl.uniform1f(u.uGrade, s.grade);
+    gl.uniform1f(u.uSparkle, s.sparkle * skinConfig.sparkleScale);
+    gl.uniform1f(u.uGrade, s.grade * skinConfig.gradeScale);
     gl.uniform4f(u.uSil, s.sil[0], s.sil[1], s.sil[2], s.silAmount);
     gl.uniform2f(u.uMisreg, s.misreg[0], s.misreg[1]);
-    gl.uniform3f(u.uRim, 0.48, 0.24, 1.0);
+    gl.uniform3f(u.uRim, skinConfig.rim[0], skinConfig.rim[1], skinConfig.rim[2]);
     gl.uniform1f(u.uAlpha, s.alpha);
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
   }

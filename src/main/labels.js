@@ -20,6 +20,7 @@ const TRAY = {
     hooksOn: 'Hooks Claude Code : installés', hooksOff: 'Installer les hooks Claude Code',
     hooksRemove: 'Retirer les hooks Claude Code', forget: 'Oublier nos conversations', quit: 'Quitter',
     telegram: 'Bot Telegram', telegramEnabled: 'Bot Telegram : Actif', telegramDisabled: 'Bot Telegram : Inactif', telegramToken: 'Définir le token du bot…', telegramPair: 'Associer le téléphone (code PIN)…', telegramPaired: (id) => `ID associé : ${id} (Privé)`, telegramNotPaired: 'Non associé (Accès public bloqué)', telegramUnpair: 'Dissocier le téléphone', telegramNotify: 'Notifier les événements Claude',
+    skins: 'Personnage & Skins', skinsManager: 'Ouvrir le studio de personnages…', skinsPrevious: 'Anciens skins (historique)', skinsVariants: 'Variantes de thème', skinsCustom: 'Personnages personnalisés', skinsFolder: 'Ouvrir le dossier des skins perso',
   },
   en: {
     name: 'English',
@@ -37,6 +38,7 @@ const TRAY = {
     hooksOn: 'Claude Code hooks: installed', hooksOff: 'Install Claude Code hooks',
     hooksRemove: 'Remove Claude Code hooks', forget: 'Forget our conversations', quit: 'Quit',
     telegram: 'Telegram Bot', telegramEnabled: 'Telegram Bot: Active', telegramDisabled: 'Telegram Bot: Disabled', telegramToken: 'Set Bot Token…', telegramPair: 'Pair Phone (PIN code)…', telegramPaired: (id) => `Paired ID: ${id} (Private)`, telegramNotPaired: 'Not Paired (Public Access Blocked)', telegramUnpair: 'Unlink Phone / Reset ID', telegramNotify: 'Notify on Claude events',
+    skins: 'Character & Skins', skinsManager: 'Open Character & Skin Studio…', skinsPrevious: 'Previous skins (history)', skinsVariants: 'Theme variants', skinsCustom: 'Custom characters', skinsFolder: 'Open custom skins folder',
   },
   es: {
     name: 'Español',
@@ -54,6 +56,7 @@ const TRAY = {
     hooksOn: 'Hooks de Claude Code: instalados', hooksOff: 'Instalar los hooks de Claude Code',
     hooksRemove: 'Quitar los hooks de Claude Code', forget: 'Olvidar nuestras conversaciones', quit: 'Salir',
     telegram: 'Bot de Telegram', telegramEnabled: 'Bot de Telegram: Activo', telegramDisabled: 'Bot de Telegram: Inactivo', telegramToken: 'Configurar token del bot…', telegramPair: 'Vincular teléfono (código PIN)…', telegramPaired: (id) => `ID vinculado: ${id} (Privado)`, telegramNotPaired: 'No vinculado (Acceso público bloqueado)', telegramUnpair: 'Desvincular teléfono', telegramNotify: 'Notificar eventos de Claude',
+    skins: 'Personaje y Skins', skinsManager: 'Abrir gestor de personajes y skins…', skinsPrevious: 'Skins anteriores (historial)', skinsVariants: 'Variantes de tema', skinsCustom: 'Personajes personalizados', skinsFolder: 'Abrir carpeta de skins propios',
   },
   pt: {
     name: 'Português (Brasil)',
@@ -71,6 +74,7 @@ const TRAY = {
     hooksOn: 'Hooks do Claude Code: instalados', hooksOff: 'Instalar os hooks do Claude Code',
     hooksRemove: 'Remover os hooks do Claude Code', forget: 'Esquecer nossas conversas', quit: 'Sair',
     telegram: 'Bot do Telegram', telegramEnabled: 'Bot do Telegram: Ativo', telegramDisabled: 'Bot do Telegram: Inativo', telegramToken: 'Definir token do bot…', telegramPair: 'Parear telefone (código PIN)…', telegramPaired: (id) => `ID pareado: ${id} (Privado)`, telegramNotPaired: 'Não pareado (Acesso público bloqueado)', telegramUnpair: 'Desvincular telefone', telegramNotify: 'Notificar eventos do Claude',
+    skins: 'Personagem e Skins', skinsManager: 'Abrir gerenciador de personagens…', skinsPrevious: 'Skins anteriores (histórico)', skinsVariants: 'Variantes de tema', skinsCustom: 'Personagens personalizados', skinsFolder: 'Abrir pasta de skins personalizados',
   },
   ru: {
     name: 'Русский',
@@ -88,6 +92,7 @@ const TRAY = {
     hooksOn: 'Хуки Claude Code: установлены', hooksOff: 'Установить хуки Claude Code',
     hooksRemove: 'Удалить хуки Claude Code', forget: 'Забыть наши разговоры', quit: 'Выйти',
     telegram: 'Телеграм-бот', telegramEnabled: 'Телеграм-бот: Активен', telegramDisabled: 'Телеграм-бот: Выключен', telegramToken: 'Указать токен бота…', telegramPair: 'Привязать телефон (PIN-код)…', telegramPaired: (id) => `Привязан ID: ${id} (Личный)`, telegramNotPaired: 'Не привязан (Публичный доступ закрыт)', telegramUnpair: 'Отвязать телефон', telegramNotify: 'Уведомления о событиях Claude',
+    skins: 'Персонаж и скины', skinsManager: 'Открыть менеджер персонажей и скинов…', skinsPrevious: 'Предыдущие скины (история)', skinsVariants: 'Варианты тем', skinsCustom: 'Свои персонажи', skinsFolder: 'Открыть папку своих скинов',
   },
 };
 

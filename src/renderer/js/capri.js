@@ -5,7 +5,7 @@
 // Stances: floating ("stand"), perched on a window ("sit"), peeking in from a screen edge
 // ("peek"), and falling ("fall") when the window under her goes away or you drop her.
 
-import { SpriteRenderer, SPRITE } from './sprite.js';
+import { SpriteRenderer, SPRITE, computeSpriteFit, normalizeSpritesInput } from './sprite.js';
 import { ACTS, NEUTRAL, Player } from './acting.js';
 import { sleep, rand, pick, clamp, lerp, ease, tween, reducedMotion, today } from './util.js';
 
@@ -23,11 +23,44 @@ const GREEN = [0.21, 1, 0.48];
 const INK = [0.08, 0.06, 0.11];
 const RED = [1, 0.13, 0.32];
 
+export function resolveAnglePose({
+  hasLeft = false,
+  hasRight = false,
+  facing = 1,
+  stance = 'stand',
+  peekSide = null,
+  vx = 0,
+  pointing = false,
+  actDirectional = false,
+} = {}) {
+  if (!hasLeft && !hasRight) {
+    return { angle: 'front', flipX: facing };
+  }
+  const directional = stance === 'walk'
+    || stance === 'climb'
+    || stance === 'wall_hang'
+    || stance === 'wall_slide'
+    || (stance === 'peek' && (peekSide === 'left' || peekSide === 'right'))
+    || (stance === 'fall' && Math.abs(vx) > 30)
+    || Boolean(pointing)
+    || Boolean(actDirectional);
+
+  if (!directional) {
+    return { angle: 'front', flipX: 1 };
+  }
+  if (facing > 0) {
+    return hasLeft ? { angle: 'left', flipX: 1 } : { angle: 'right', flipX: -1 };
+  }
+  return hasRight ? { angle: 'right', flipX: 1 } : { angle: 'left', flipX: -1 };
+}
+
 export class Capri {
-  constructor({ root, canvas, image, fx, voice }) {
+  constructor({ root, canvas, image, sprites = null, skin = null, fx, voice }) {
     this.root = root;
     this.canvas = canvas;
-    this.sprite = new SpriteRenderer(canvas, image);
+    this.skin = skin;
+    this.sprites = normalizeSpritesInput(sprites || image);
+    this.sprite = new SpriteRenderer(canvas, this.sprites, skin);
     this.fx = fx;
     this.voice = voice;
 
@@ -101,7 +134,10 @@ export class Capri {
     this.chipAt = null;   // () => the biochip's middle on screen
     this.onDoze = null;   // ('start', face) | 'waking' | 'end': down to her mask and back
 
-    this.alphaMap = this.buildAlphaMap(image);
+    this.activeAngle = 'front';
+    this.flipX = this.facing;
+    this.alphaMaps = this.buildAlphaMaps(this.sprites, skin?.rigMode || 'capri');
+    this.alphaMap = this.alphaMaps.front;
     this.setScale(this.scale);
     this.bindPointer();
     this.loop = this.loop.bind(this);
@@ -110,23 +146,54 @@ export class Capri {
 
   // ---------- geometry ----------
 
-  // Her silhouette at rest, for hit tests: the cut-out plus the mirrored right arm the shader adds.
-  buildAlphaMap(image) {
+  // Her silhouette at rest, for hit tests: the cut-out (fitted to sprite space) plus the mirrored
+  // right arm when running Capri's full rig.
+  buildAlphaMap(image, rigMode = 'capri') {
     const { width: w, height: h, mirror } = SPRITE;
     const c = document.createElement('canvas');
     c.width = w;
     c.height = h;
     const ctx = c.getContext('2d', { willReadFrequently: true });
-    ctx.drawImage(image, 0, 0);
+    const fit = computeSpriteFit(image, rigMode);
+    ctx.drawImage(image, fit.ox, fit.oy, fit.sw, fit.sh);
     const data = ctx.getImageData(0, 0, w, h).data;
-    for (let y = 0; y < h; y++) {
-      for (let x = 0; x < w; x++) {
-        if (!SPRITE.armL(x, y) || mirror - x >= w) continue;
-        const to = (y * w + mirror - x) * 4 + 3;
-        data[to] = Math.max(data[to], data[(y * w + x) * 4 + 3]);
+    if (rigMode === 'capri') {
+      for (let y = 0; y < h; y++) {
+        for (let x = 0; x < w; x++) {
+          if (!SPRITE.armL(x, y) || mirror - x >= w) continue;
+          const to = (y * w + mirror - x) * 4 + 3;
+          data[to] = Math.max(data[to], data[(y * w + x) * 4 + 3]);
+        }
       }
     }
     return data;
+  }
+
+  buildAlphaMaps(sprites, rigMode = 'capri') {
+    const normalized = normalizeSpritesInput(sprites);
+    return {
+      front: this.buildAlphaMap(normalized.front, rigMode),
+      left: normalized.left ? this.buildAlphaMap(normalized.left, rigMode) : null,
+      right: normalized.right ? this.buildAlphaMap(normalized.right, rigMode) : null,
+    };
+  }
+
+  // Hot-swap character/skin texture, rig mode, shader uniforms and hit mask with a glitch flash.
+  setSkin(imageOrSprites, skin) {
+    this.skin = skin;
+    this.sprites = normalizeSpritesInput(imageOrSprites);
+    this.sprite.setImage(this.sprites, skin);
+    this.alphaMaps = this.buildAlphaMaps(this.sprites, skin?.rigMode || 'capri');
+    this.syncAnglePose();
+    if (!reducedMotion.matches) {
+      this.p.glitchSeed = Math.random() * 100;
+      this.p.glitch = 0.75;
+      this.p.split = 7;
+      tween(this.p, { glitch: 0, split: 0 }, 360, ease.out);
+      const h = this.head();
+      this.fx?.burst?.(h.x, h.y, 12);
+    }
+    this.drawFrame();
   }
 
   setScale(scale) {
@@ -159,13 +226,31 @@ export class Capri {
     return this.stance === 'peek' && this.peekSide === 'top';
   }
 
+  syncAnglePose() {
+    const pose = resolveAnglePose({
+      hasLeft: Boolean(this.sprites?.left),
+      hasRight: Boolean(this.sprites?.right),
+      facing: this.facing,
+      stance: this.stance,
+      peekSide: this.peekSide,
+      vx: this.vx,
+      pointing: Boolean(this.pointing),
+      actDirectional: Boolean(this.act?.player?.act?.directional),
+    });
+    this.activeAngle = pose.angle;
+    this.flipX = pose.flipX;
+    this.sprite.setAngle?.(pose.angle);
+    this.alphaMap = this.alphaMaps?.[pose.angle] || this.alphaMaps?.front || this.alphaMap;
+  }
+
   place() {
+    this.syncAnglePose();
     const s = this.scale;
     const left = this.pos.x - (SPRITE.pad + SPRITE.feet.x) * s;
     const top = this.pos.y - (SPRITE.pad + SPRITE.feet.y) * s + this.bob;
     const turn = (this.upside ? 180 : 0) + this.tilt;
     this.root.style.transform = `translate3d(${Math.round(left)}px, ${Math.round(top)}px, 0)`;
-    this.canvas.style.transform = `rotate(${turn.toFixed(2)}deg) scale(${(this.facing * this.sx).toFixed(3)}, ${this.sy.toFixed(3)})`;
+    this.canvas.style.transform = `rotate(${turn.toFixed(2)}deg) scale(${((this.flipX ?? this.facing) * this.sx).toFixed(3)}, ${this.sy.toFixed(3)})`;
     this.onMove?.(this.head());
   }
 
@@ -173,8 +258,17 @@ export class Capri {
   head(at = this.pos, facing = this.facing) {
     const s = this.scale;
     const bob = at === this.pos ? this.bob : 0;
-    const dx = (SPRITE.head.x - SPRITE.feet.x) * s * facing;
-    const dy = (SPRITE.feet.y - SPRITE.head.y) * s;
+    let hx = SPRITE.head.x;
+    let hy = SPRITE.head.y;
+    if (this.skin?.rigMode === 'rigged' && this.sprite?.activeAngleRig && this.sprite?.fit) {
+      const ar = this.sprite.activeAngleRig();
+      const fit = this.sprite.fit;
+      hx = fit.ox + ar.face.x * fit.sw;
+      hy = fit.oy + ar.face.y * fit.sh;
+    }
+    const effFacing = at === this.pos ? (this.flipX ?? facing) : facing;
+    const dx = (hx - SPRITE.feet.x) * s * effFacing;
+    const dy = (SPRITE.feet.y - hy) * s;
     if (at === this.pos && this.upside) {
       const y = at.y + dy + bob;
       return { x: at.x - dx, y, top: y - 30 * s };
@@ -201,7 +295,7 @@ export class Capri {
       x = this.pos.x + dx * cos - dy * sin;
       y = fy + dx * sin + dy * cos;
     }
-    const sx = SPRITE.feet.x + ((x - this.pos.x) / s) * this.facing;
+    const sx = SPRITE.feet.x + ((x - this.pos.x) / s) * (this.flipX ?? this.facing);
     let sy = SPRITE.feet.y - (fy - y) / s;
     if (this.p.sit > 0 && sy > SPRITE.hip) {
       // same fold as the shader: short thighs, legs ridden up
@@ -348,6 +442,7 @@ export class Capri {
   drawFrame(now = performance.now()) {
     this.lastDraw = now;
     this.animate(now);
+    this.syncAnglePose();
     this.sprite.draw(this.p);
     this.place();
   }

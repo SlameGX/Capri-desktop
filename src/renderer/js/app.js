@@ -31,19 +31,42 @@ const WATCH_MS = 2000; // how often she checks the pointer still reaches her
 // what you made her, from the config (custom.js)
 const mine = (cfg) => ({ userName: cfg.userName || '', persona: cfg.persona || '', myLines: cfg.myLines || [], memories: cfg.memories || [] });
 
+async function loadSkinAssets(skin) {
+  const fallbackSprite = '../../assets/capri/capri-full.png';
+  const frontUrl = skin?.sprites?.front || skin?.spriteUrl || fallbackSprite;
+  const image = await loadImage(frontUrl).catch(() => loadImage(fallbackSprite));
+  const loadOptional = (url) => (url ? loadImage(url).catch(() => null) : Promise.resolve(null));
+  const [leftImage, rightImage, ...cutinEntries] = await Promise.all([
+    loadOptional(skin?.sprites?.left),
+    loadOptional(skin?.sprites?.right),
+    ...CUTINS.map(async (name) => {
+      const url = skin?.cutins?.[name] || `../../assets/capri/cutin-${name}.png`;
+      const img = await loadImage(url).catch(() => loadImage(`../../assets/capri/cutin-${name}.png`).catch(() => null));
+      return [name, img];
+    }),
+  ]);
+  return {
+    image,
+    sprites: { front: image, left: leftImage, right: rightImage },
+    cutins: Object.fromEntries(cutinEntries),
+  };
+}
+
 async function boot() {
-  const [config, image, intro, ...cutins] = await Promise.all([
-    host.getConfig(),
-    loadImage('../../assets/capri/capri-full.png'),
+  const config = await host.getConfig();
+  const initialSkin = await host.getSkin(config.skin).catch(() => null);
+  const [skinAssets, intro] = await Promise.all([
+    loadSkinAssets(initialSkin),
     // her intro: her close-up grabbing the screen, and its drawings with her mouth and arm moving
     Promise.all(GRAB_FRAMES.map((name) => loadImage(`../../assets/capri/intro-${name}.webp`).catch(() => null)))
       // decoded now, not the first time each one shows up (a hitch right on "hi", on the wave)
       .then((cels) => Promise.all(cels.map((cel) => cel && createImageBitmap(cel))))
       .then((cels) => (cels[0] ? Object.fromEntries(GRAB_FRAMES.map((name, i) => [name, cels[i]])) : null)),
-    ...CUTINS.map((name) => loadImage(`../../assets/capri/cutin-${name}.png`)),
     document.fonts.load('600 16px "Chakra Petch"'),
     document.fonts.load('400 11px "JetBrains Mono"'),
   ]);
+  const { image, sprites, cutins } = skinAssets;
+  let activeSkinId = initialSkin?.id || config.skin || 'capri-default';
   document.documentElement.lang = config.lang;
   // her animations: like Windows, full or reduced (her menu)
   const applyMotion = (setting) => {
@@ -54,7 +77,7 @@ async function boot() {
   reducedMotion.onSystemChange(() => applyMotion(reducedMotion.setting));
 
   const fx = new FxLayer(document.getElementById('fx'), {
-    cutins: Object.fromEntries(CUTINS.map((name, i) => [name, cutins[i]])),
+    cutins,
     intro,
   });
   fx.resize(innerWidth, innerHeight);
@@ -74,11 +97,14 @@ async function boot() {
     ticker: document.getElementById('ticker'),
     labels: linesFor(config.lang, config.assistant),
   });
+  if (initialSkin) panel.setSkin(initialSkin);
 
   const capri = new Capri({
     root: document.getElementById('capri'),
     canvas: document.getElementById('sprite'),
     image,
+    sprites,
+    skin: initialSkin,
     fx,
     voice,
   });
@@ -90,6 +116,30 @@ async function boot() {
 
   const mission = new Mission();
   const brain = new Brain({ capri, panel, voice, host, mission, lang: config.lang, assistant: config.assistant });
+  brain.skin = initialSkin;
+
+  const applySkin = async (skinId, { announce = false } = {}) => {
+    const skin = await host.getSkin(skinId).catch(() => null);
+    if (!skin) return;
+    activeSkinId = skin.id;
+    const assets = await loadSkinAssets(skin);
+    capri.setSkin(assets.sprites, skin);
+    panel.setSkin(skin);
+    fx.setCutins(assets.cutins);
+    brain.skin = skin;
+    if (announce) {
+      voice.play('hello');
+      capri.perform('hop');
+      panel.say({
+        kind: 'info',
+        face: 'smug',
+        badge: 'SKIN',
+        line: `${skin.name}`,
+        quote: skin.description,
+        hold: 3600,
+      });
+    }
+  };
 
   // Click-through everywhere except on her body, the panel and her biochip.
   let interactive = false;
@@ -377,11 +427,24 @@ async function boot() {
       panel.labels = linesFor(cfg.lang, cfg.assistant);
       document.documentElement.lang = cfg.lang;
     }
+    if (cfg.skin && cfg.skin !== activeSkinId) {
+      applySkin(cfg.skin, { announce: true });
+    }
   });
 
   host.onCommand(async (cmd) => {
     const t = brain.t;
     switch (cmd.name) {
+      case 'skinReload':
+        applySkin(cmd.skinId || activeSkinId, { announce: Boolean(cmd.announce) });
+        break;
+      case 'say':
+        if (cmd.text) {
+          capri.wake();
+          capri.perform('talk');
+          panel.say({ kind: 'info', face: 'look', badge: 'MSG', line: String(cmd.text), hold: 5500 });
+        }
+        break;
       case 'teleport':
         capri.teleport(capri.spot('random'));
         break;
