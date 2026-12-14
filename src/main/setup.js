@@ -24,6 +24,7 @@ const MODELS = [
 const KEY_PAGES = {
   groq: 'https://console.groq.com/keys',
   gemini: 'https://aistudio.google.com/apikey',
+  vertex: 'https://console.cloud.google.com/vertex-ai',
   openrouter: 'https://openrouter.ai/keys',
   openai: 'https://platform.openai.com/api-keys',
   mistral: 'https://console.mistral.ai/api-keys',

@@ -19,6 +19,8 @@
     "check:llm": "node scripts/check-llm.js",
     "test:hooks": "node --test tests/hooks.test.js",
     "test:observer": "node --test tests/observer.test.js",
+    "test:spatial": "node --test tests/spatial-interaction.test.js",
+    "test:actions": "node --test tests/action-executor.test.js",
     "test": "node --test tests/*.test.js",
     "dist": "electron-builder --win"
   },

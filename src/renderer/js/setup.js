@@ -6,8 +6,20 @@
 import { fmt } from './util.js';
 
 // the services that take a key, in the order she offers them (the first two have a free tier)
-const KEYED = ['groq', 'gemini', 'openrouter', 'openai', 'mistral', 'deepseek'];
-const NAMES = { groq: 'Groq', gemini: 'Gemini', openrouter: 'OpenRouter', openai: 'OpenAI', mistral: 'Mistral', deepseek: 'DeepSeek' };
+const KEYED = ['groq', 'gemini', 'vertex', 'openrouter', 'openai', 'mistral', 'deepseek'];
+const NAMES = {
+  ollama: 'Ollama',
+  pollinations: 'Pollinations',
+  custom: 'Custom',
+  groq: 'Groq',
+  gemini: 'Gemini',
+  vertex: 'Vertex AI',
+  openrouter: 'OpenRouter',
+  openai: 'OpenAI',
+  mistral: 'Mistral',
+  deepseek: 'DeepSeek',
+};
+const MODEL_PAGE_SIZE = 8;
 const ROOMY = 12 * 2 ** 30; // enough memory for the bigger model
 
 export class Setup {
@@ -107,12 +119,13 @@ export class Setup {
     const state = await this.host.ollamaState();
     if (state.models?.length) {
       const res = await this.host.useProvider({ provider: 'ollama' });
-      return res.ok ? this.done() : this.fail(this.t.failed, res.error);
+      if (!res.ok) return this.fail(this.t.failed, res.error);
+      return this.finishProvider('ollama', res);
     }
     const name = await this.pickModel();
     if (!name) return false;
     const res = await this.pull(name);
-    if (res.ok) return this.done();
+    if (res.ok) return this.done(res.model);
     return res.error === 'stopped' ? false : this.fail(this.t.pullFailed, res.error);
   }
 
@@ -188,11 +201,12 @@ export class Setup {
     this.panel.setQuote(fmt(this.t.progress, { done: this.size(p.completed), total: this.size(p.total), percent: Math.floor(k * 100) }));
   }
 
-  // A service with no key needed (Pollinations): tried, then ready.
+  // A service with no key needed (Pollinations): tried, then model chosen.
   async use(provider) {
     this.working(this.t.checking);
     const res = await this.host.useProvider({ provider });
-    return res.ok ? this.done() : this.fail(this.t.failed, res.error);
+    if (!res.ok) return this.fail(this.t.failed, res.error);
+    return this.finishProvider(provider, res);
   }
 
   async pickKeyed() {
@@ -225,7 +239,8 @@ export class Setup {
     if (!got?.text) return false;
     this.working(t.checking);
     const res = await this.host.useProvider({ provider, key: got.text });
-    return res.ok ? this.done() : this.paste(provider, res.error);
+    if (!res.ok) return this.paste(provider, res.error);
+    return this.finishProvider(provider, res);
   }
 
   // The address of an OpenAI-compatible server of your own (LM Studio, llama.cpp…).
@@ -259,7 +274,84 @@ export class Setup {
 
     this.working(t.checking);
     const res = await this.host.useProvider({ provider: 'custom', url, key });
-    return res.ok ? this.done() : this.address(res.error);
+    if (!res.ok) return this.address(res.error);
+    return this.finishProvider('custom', res);
+  }
+
+  // After connecting any provider, list its fetched models and let the user pick which one to use.
+  async finishProvider(provider, res) {
+    const list = Array.isArray(res?.models) ? res.models : (res?.model ? [res.model] : []);
+    if (!list.length) return this.done(res?.model);
+    const chosen = await this.chooseProviderModel(provider, list, res?.model || list[0]);
+    if (!chosen) return false;
+    await this.host.setConfig({ chatModel: chosen });
+    return this.done(chosen);
+  }
+
+  // Interactive model picker for any provider (Vertex AI, Gemini, OpenAI, Groq, OpenRouter, Mistral, DeepSeek, Custom…).
+  // Paginates, supports search filtering, and allows entering a custom model ID directly.
+  async chooseProviderModel(provider, models, preferred = models[0]) {
+    const t = this.t;
+    const name = NAMES[provider] || provider;
+    const labelOf = (m) => String(m).replace(/^models\//, '');
+    let query = '';
+    let page = 0;
+
+    for (;;) {
+      const q = query.trim().toLowerCase();
+      const filtered = q
+        ? models.filter((m) => m.toLowerCase().includes(q) || labelOf(m).toLowerCase().includes(q))
+        : models;
+      const totalPages = Math.max(1, Math.ceil(filtered.length / MODEL_PAGE_SIZE));
+      page = Math.max(0, Math.min(page, totalPages - 1));
+      const slice = filtered.slice(page * MODEL_PAGE_SIZE, (page + 1) * MODEL_PAGE_SIZE);
+
+      const actions = slice.map((m, i) => ({
+        id: `m:${m}`,
+        label: labelOf(m),
+        primary: m === preferred || (!slice.includes(preferred) && page === 0 && i === 0),
+        raw: true,
+      }));
+      if (q && !filtered.length) {
+        actions.push({ id: `m:${query.trim()}`, label: fmt(t.useModel || 'Use: {model}', { model: query.trim() }), primary: true, raw: true });
+      }
+      if (totalPages > 1) {
+        if (page > 0) actions.push({ id: '__prev', label: `← ${page}/${totalPages}` });
+        if (page < totalPages - 1) actions.push({ id: '__next', label: `${page + 2}/${totalPages} →` });
+      }
+      if (q) actions.push({ id: '__clear', label: t.showAll || 'Show all' });
+      actions.push({ id: '__later', label: t.later });
+
+      const line = fmt(t.pickModel || 'Which {name} model?', { name });
+      const quote = filtered.length
+        ? fmt(t.pickModelHow || '{count} models available. Pick one:', { count: filtered.length })
+        : fmt(t.pickModelNone || 'No model matches “{query}”.', { query });
+
+      const got = await this.guide.askText({
+        face: 'look',
+        line,
+        quote,
+        placeholder: t.pickModelFilter || 'Filter models or type a model ID…',
+        send: t.filterBtn || 'Filter',
+        actions,
+      });
+      if (!got) return null;
+      if (got.action) {
+        if (got.action === '__later') return null;
+        if (got.action === '__prev') { page--; continue; }
+        if (got.action === '__next') { page++; continue; }
+        if (got.action === '__clear') { query = ''; page = 0; continue; }
+        if (got.action.startsWith('m:')) return got.action.slice(2);
+        return null;
+      }
+      const typed = String(got.text || '').trim();
+      const exact = models.find((m) => m.toLowerCase() === typed.toLowerCase() || labelOf(m).toLowerCase() === typed.toLowerCase());
+      if (exact) return exact;
+      const matches = models.filter((m) => m.toLowerCase().includes(typed.toLowerCase()) || labelOf(m).toLowerCase().includes(typed.toLowerCase()));
+      if (matches.length === 1) return matches[0];
+      query = typed;
+      page = 0;
+    }
   }
 
   // Claude Code or Codex through Ollama: her hooks in first (so she sees it), Ollama up, then its window.
@@ -295,11 +387,16 @@ export class Setup {
   }
 
   // She can talk: true if you want to now (her chat opens).
-  async done() {
+  async done(model = '') {
     this.voice.play('hello');
     this.capri.perform('hop');
+    const cleanModel = model ? String(model).replace(/^models\//, '') : '';
+    const quote = [
+      cleanModel && this.t.readyModel ? fmt(this.t.readyModel, { model: cleanModel }) : '',
+      this.t.readyHow,
+    ].filter(Boolean).join('\n');
     const id = await this.guide.ask({
-      kind: 'done', face: 'laugh', line: this.t.ready, quote: this.t.readyHow,
+      kind: 'done', face: 'laugh', line: this.t.ready, quote,
       actions: [{ id: 'talk', label: this.t.talk, primary: true }, { id: 'later', label: this.t.later }],
     });
     return id === 'talk';

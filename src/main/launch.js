@@ -19,6 +19,7 @@ const FILLER = new Set(['player', 'launcher', 'app', 'the', 'for', 'windows', 'd
 const CACHE_MS = 10 * 60 * 1000; // installed apps hardly change
 
 let cache = null; // { at, items }
+let inFlight = null;
 
 const plain = (text) => String(text || '').toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g, '');
 const words = (text) => plain(text).split(/[^\p{L}\p{N}]+/u).filter((w) => w.length >= 2);
@@ -27,23 +28,31 @@ const words = (text) => plain(text).split(/[^\p{L}\p{N}]+/u).filter((w) => w.len
 async function launchables() {
   if (cache && Date.now() - cache.at < CACHE_MS) return cache.items;
   if (!WIN) return [];
-  const items = [];
-  const seen = new Set();
-  const add = (item) => {
-    const key = words(item.name).join(' ');
-    if (!key || seen.has(key) || SKIP.test(item.name)) return;
-    seen.add(key);
-    items.push(item);
-  };
-  // games first: a game's own entry wins over a shortcut to it
-  for (const game of [...steamGames(await steamRoot()), ...epicGames()]) add(game);
-  // the Start menu's list is slow the first time (PowerShell starting cold): main.js asks for it early
-  const out = await powershell('Get-StartApps | Select-Object Name, AppID | ConvertTo-Json -Compress', 45000).catch(() => null);
-  for (const { Name, AppID } of [].concat(out ? JSON.parse(out) : [])) {
-    if (Name && AppID && !/^https?:/i.test(AppID)) add({ name: Name, kind: 'app', id: AppID });
+  if (inFlight) return inFlight;
+  inFlight = (async () => {
+    const items = [];
+    const seen = new Set();
+    const add = (item) => {
+      const key = words(item.name).join(' ');
+      if (!key || seen.has(key) || SKIP.test(item.name)) return;
+      seen.add(key);
+      items.push(item);
+    };
+    // games first: a game's own entry wins over a shortcut to it
+    for (const game of [...steamGames(await steamRoot()), ...epicGames()]) add(game);
+    // the Start menu's list is slow the first time (PowerShell starting cold): main.js asks for it early
+    const out = await powershell('Get-StartApps | Select-Object Name, AppID | ConvertTo-Json -Compress', 45000).catch(() => null);
+    for (const { Name, AppID } of [].concat(out ? JSON.parse(out) : [])) {
+      if (Name && AppID && !/^https?:/i.test(AppID)) add({ name: Name, kind: 'app', id: AppID });
+    }
+    if (out !== null) cache = { at: Date.now(), items }; // a list that failed isn't kept: next time, again
+    return items;
+  })();
+  try {
+    return await inFlight;
+  } finally {
+    inFlight = null;
   }
-  if (out !== null) cache = { at: Date.now(), items }; // a list that failed isn't kept: next time, again
-  return items;
 }
 
 function steamRoot() {
@@ -112,13 +121,16 @@ function epicGames() {
 // The one of `items` named in `text` (your message, or the name in her tag): all the words of its
 // name in it, else at least half of them; the closest wins. null if nothing fits well enough.
 function match(items, text) {
-  const said = new Set(words(text));
-  const joined = words(text).join('');
+  const saidList = words(text);
+  const said = new Set(saidList);
+  const joined = saidList.join('');
   let best = null;
   for (const item of items) {
     const key = words(item.name).filter((w) => !FILLER.has(w));
     if (!key.length) continue;
-    const hits = key.filter((w) => said.has(w) || (w.length >= 5 && joined.includes(w)));
+    const hits = key.filter(
+      (w) => said.has(w) || (w.length >= 4 && saidList.some((sw) => sw.startsWith(w))) || (w.length >= 5 && joined.includes(w)),
+    );
     if (!hits.some((w) => w.length >= 3) || hits.length / key.length < 0.5) continue;
     const rank = (hits.length / key.length) * 10 + hits.join('').length / 10;
     if (!best || rank > best.rank) best = { item, rank };
@@ -164,10 +176,23 @@ async function music(query) {
   return true;
 }
 
-// A website: http or https, with a real host name.
+// Strictly allowlisted safe browse-only app deep links (no game launch / arbitrary shell protocols)
+const SAFE_STEAM_DEEPLINK_RE = /^steam:\/\/(?:open\/(?:main|games|friends|downloads|settings|bigpicture)|store\/\d+|url\/StoreAppPage\/\d+|openurl\/https:\/\/store\.steampowered\.com\/[^\s"'<>]+)$/i;
+const SAFE_SPOTIFY_DEEPLINK_RE = /^spotify:(?:search|album|artist|track|playlist):[^\s"'<>]+$/i;
+
+// A website (http/https with real host) or allowlisted safe browse deep-link (steam://store/..., spotify:search:...).
 function siteUrl(address) {
+  const raw = String(address || '').trim();
+  if (!raw) return null;
+  if (SAFE_STEAM_DEEPLINK_RE.test(raw) || SAFE_SPOTIFY_DEEPLINK_RE.test(raw)) {
+    try {
+      return new URL(raw);
+    } catch {
+      return null;
+    }
+  }
   try {
-    const url = new URL(/^https?:\/\//i.test(address) ? address : `https://${address}`);
+    const url = new URL(/^https?:\/\//i.test(raw) ? raw : `https://${raw}`);
     return ['http:', 'https:'].includes(url.protocol) && url.hostname.includes('.') ? url : null;
   } catch {
     return null;

@@ -7,11 +7,17 @@ const path = require('node:path');
 const fs = require('node:fs');
 const readline = require('node:readline');
 const { spawn, execFile } = require('node:child_process');
+const spatial = require('./spatial');
 
 const OBSERVER_DIR = path.join(__dirname, 'observer').replace(`app.asar${path.sep}`, `app.asar.unpacked${path.sep}`);
 const OBSERVER_EXE = path.join(OBSERVER_DIR, 'CapriObserver.exe');
+const OBSERVER_BUILD_EXE = path.join(OBSERVER_DIR, 'CapriObserver.build.exe');
 const OBSERVER_CS = path.join(OBSERVER_DIR, 'CapriObserver.cs');
 const CSC_PATH = 'C:\\Windows\\Microsoft.NET\\Framework64\\v4.0.30319\\csc.exe';
+let activeObserverExe = OBSERVER_EXE;
+
+const AUTO_OBSERVE_DEBOUNCE_MS = 450;
+const MIN_AUTO_OBSERVE_INTERVAL_MS = 1400;
 
 let helperProcess = null;
 let reqCounter = 0;
@@ -20,19 +26,53 @@ let latestObservation = null;
 let latestForeground = null;
 let updateCallbacks = new Set();
 let debounceTimer = null;
+let lastAutoObserveAt = 0;
+let inFlightAutoObserve = null;
+let spatialContextProvider = null; // () => ({ overlayBounds, screenApi, displays, fallbackScaleFactor })
 let restarts = 0;
 let isStopping = false;
 
-// Compile C# observer if binary doesn't exist
+function setSpatialContextProvider(fn) {
+  spatialContextProvider = typeof fn === 'function' ? fn : null;
+}
+
+function getSpatialOptions() {
+  if (!spatialContextProvider) return {};
+  try {
+    return spatialContextProvider() || {};
+  } catch {
+    return {};
+  }
+}
+
+function needsRecompile() {
+  if (!fs.existsSync(OBSERVER_CS)) return false;
+  try {
+    const csMtime = fs.statSync(OBSERVER_CS).mtimeMs;
+    if (fs.existsSync(OBSERVER_EXE) && fs.statSync(OBSERVER_EXE).mtimeMs + 50 >= csMtime) {
+      activeObserverExe = OBSERVER_EXE;
+      return false;
+    }
+    if (fs.existsSync(OBSERVER_BUILD_EXE) && fs.statSync(OBSERVER_BUILD_EXE).mtimeMs + 50 >= csMtime) {
+      activeObserverExe = OBSERVER_BUILD_EXE;
+      return false;
+    }
+    return true;
+  } catch {
+    return !fs.existsSync(OBSERVER_EXE);
+  }
+}
+
+// Compile C# observer if binary doesn't exist or CapriObserver.cs is newer
 async function ensureBinary() {
-  if (fs.existsSync(OBSERVER_EXE)) return true;
+  if (!needsRecompile()) return true;
   if (!fs.existsSync(CSC_PATH)) {
     console.error('[capri:observer] csc.exe compiler not found at', CSC_PATH);
-    return false;
+    return fs.existsSync(OBSERVER_EXE);
   }
   if (!fs.existsSync(OBSERVER_CS)) {
     console.error('[capri:observer] CapriObserver.cs source file missing at', OBSERVER_CS);
-    return false;
+    return fs.existsSync(OBSERVER_EXE);
   }
 
   return new Promise((resolve) => {
@@ -49,30 +89,38 @@ async function ensureBinary() {
       '/optimize+',
       '/target:exe',
       `/r:${refs}`,
-      `/out:${OBSERVER_EXE}`,
+      `/out:${OBSERVER_BUILD_EXE}`,
       OBSERVER_CS,
     ];
 
     execFile(CSC_PATH, args, (err) => {
       if (err) {
         console.error('[capri:observer] Compilation failed:', err.message);
-        resolve(false);
-      } else {
-        console.log('[capri:observer] Compiled CapriObserver.exe successfully');
-        resolve(true);
+        resolve(fs.existsSync(OBSERVER_EXE));
+        return;
       }
+      try {
+        fs.copyFileSync(OBSERVER_BUILD_EXE, OBSERVER_EXE);
+        try { fs.unlinkSync(OBSERVER_BUILD_EXE); } catch {}
+        activeObserverExe = OBSERVER_EXE;
+      } catch {
+        // CapriObserver.exe is currently in use by another running instance: use freshly built binary
+        activeObserverExe = OBSERVER_BUILD_EXE;
+      }
+      console.log('[capri:observer] Compiled CapriObserver binary successfully:', path.basename(activeObserverExe));
+      resolve(true);
     });
   });
 }
 
-function startObserverHelper({ overlayHwnd = 0 } = {}) {
+function startObserverHelper({ overlayHwnd = 0, _afterCompile = false } = {}) {
   if (process.platform !== 'win32') return;
   if (helperProcess) return;
   isStopping = false;
 
-  if (!fs.existsSync(OBSERVER_EXE)) {
+  if (!_afterCompile && needsRecompile()) {
     ensureBinary().then((ok) => {
-      if (ok) startObserverHelper({ overlayHwnd });
+      if (ok) startObserverHelper({ overlayHwnd, _afterCompile: true });
     });
     return;
   }
@@ -83,7 +131,7 @@ function startObserverHelper({ overlayHwnd = 0 } = {}) {
   ];
 
   try {
-    helperProcess = spawn(OBSERVER_EXE, args, {
+    helperProcess = spawn(activeObserverExe, args, {
       windowsHide: true,
       stdio: ['pipe', 'pipe', 'pipe'],
     });
@@ -133,9 +181,13 @@ function handleHelperMessage(msg) {
     pendingRequests.delete(msg.reqId);
 
     if (msg.ok) {
-      const normalized = normalizeObservation(msg.payload);
-      latestObservation = normalized;
-      pending.resolve(normalized);
+      if (pending.rawResponse) {
+        pending.resolve(msg.payload);
+      } else {
+        const normalized = normalizeObservation(msg.payload);
+        latestObservation = normalized;
+        pending.resolve(normalized);
+      }
     } else {
       pending.reject(new Error(msg.payload?.error || 'Observer request failed'));
     }
@@ -143,17 +195,27 @@ function handleHelperMessage(msg) {
   }
 
   if (msg.type === 'event') {
-    if (msg.name === 'foreground_changed') {
+    if (msg.name === 'foreground_changed' || msg.name === 'window_changed') {
       latestForeground = msg.data;
-      // Debounce automatic background refresh
-      clearTimeout(debounceTimer);
-      debounceTimer = setTimeout(() => {
-        observe({ maxDepth: 18, maxElements: 400, timeoutMs: 3500 })
-          .then((obs) => notifyUpdate(obs))
-          .catch(() => {});
-      }, 400);
+      scheduleThrottledObservation();
     }
   }
+}
+
+function scheduleThrottledObservation() {
+  clearTimeout(debounceTimer);
+  const now = Date.now();
+  const elapsed = now - lastAutoObserveAt;
+  const waitMs = Math.max(AUTO_OBSERVE_DEBOUNCE_MS, MIN_AUTO_OBSERVE_INTERVAL_MS - elapsed);
+
+  debounceTimer = setTimeout(() => {
+    if (inFlightAutoObserve) return;
+    lastAutoObserveAt = Date.now();
+    inFlightAutoObserve = observe({ maxDepth: 16, maxElements: 350, timeoutMs: 3200 })
+      .then((obs) => notifyUpdate(obs))
+      .catch(() => {})
+      .finally(() => { inFlightAutoObserve = null; });
+  }, waitMs);
 }
 
 function notifyUpdate(obs) {
@@ -164,20 +226,22 @@ function notifyUpdate(obs) {
 
 function stopObserverHelper() {
   isStopping = true;
+  clearTimeout(debounceTimer);
+  debounceTimer = null;
   if (!helperProcess) return;
+  const proc = helperProcess;
   try {
-    helperProcess.stdin.write(JSON.stringify({ cmd: 'quit' }) + '\n');
+    proc.stdin.write(JSON.stringify({ cmd: 'quit' }) + '\n');
   } catch {}
-  setTimeout(() => {
-    if (helperProcess) {
-      try { helperProcess.kill(); } catch {}
-      helperProcess = null;
-    }
-  }, 400);
+  const killTimer = setTimeout(() => {
+    try { proc.kill(); } catch {}
+    if (helperProcess === proc) helperProcess = null;
+  }, 350);
+  killTimer.unref?.();
 }
 
 // Sends a command to the native helper
-function sendCommand(cmd, payload = {}, timeoutMs = 5000) {
+function sendCommand(cmd, payload = {}, timeoutMs = 5000, { rawResponse = false } = {}) {
   return new Promise((resolve, reject) => {
     if (!helperProcess || !helperProcess.stdin.writable) {
       return reject(new Error('UI Automation observer helper is not running'));
@@ -192,7 +256,7 @@ function sendCommand(cmd, payload = {}, timeoutMs = 5000) {
       reject(new Error(`Observer request ${reqId} timed out after ${timeoutMs}ms`));
     }, timeoutMs);
 
-    pendingRequests.set(reqId, { resolve, reject, timer });
+    pendingRequests.set(reqId, { resolve, reject, timer, rawResponse });
 
     const message = JSON.stringify({ ...payload, cmd, reqId }) + '\n';
     helperProcess.stdin.write(message, 'utf8', (err) => {
@@ -203,6 +267,22 @@ function sendCommand(cmd, payload = {}, timeoutMs = 5000) {
       }
     });
   });
+}
+
+// Execute a native UIA / Win32 action command via the persistent DPI-aware helper
+async function sendAction(cmd, payload = {}, timeoutMs = 4500) {
+  if (!helperProcess) {
+    await ensureBinary();
+    startObserverHelper();
+    await new Promise((r) => setTimeout(r, 200));
+  }
+  return sendCommand(cmd, payload, timeoutMs, { rawResponse: true });
+}
+
+// Lightweight global cursor + ESC key state poll for Kill-Switch monitoring
+async function pollInputState() {
+  if (!helperProcess) return null;
+  return sendCommand('poll_input', {}, 700, { rawResponse: true }).catch(() => null);
 }
 
 // Request an on-demand desktop observation
@@ -225,10 +305,37 @@ async function observe(options = {}) {
   return sendCommand('observe', { hwnd, scope, maxDepth, maxElements, timeoutMs }, timeoutMs + 1000);
 }
 
-// Quick foreground window info
+// Quick foreground window info (raw window info payload)
 async function getForegroundInfo() {
   if (!helperProcess) return null;
-  return sendCommand('foreground', {}, 1500).catch(() => null);
+  return sendCommand('foreground', {}, 1500, { rawResponse: true }).catch(() => null);
+}
+
+// List visible/minimized user application windows (excluding Capri, Taskbar, Desktop)
+async function listWindows() {
+  if (!helperProcess) {
+    await ensureBinary();
+    startObserverHelper();
+    await new Promise((r) => setTimeout(r, 200));
+  }
+  const res = await sendCommand('list_windows', {}, 2500, { rawResponse: true }).catch(() => null);
+  return Array.isArray(res?.openWindows) ? res.openWindows : [];
+}
+
+// Focus / restore a specific window by windowId (hwnd) or title/process query
+async function focusWindow({ targetHwnd = 0, query = '' } = {}) {
+  if (!helperProcess) {
+    await ensureBinary();
+    startObserverHelper();
+    await new Promise((r) => setTimeout(r, 200));
+  }
+  const res = await sendCommand(
+    'focus_window',
+    { targetHwnd: Number(targetHwnd) || 0, query: String(query || '') },
+    3000,
+    { rawResponse: true },
+  ).catch((err) => ({ focused: false, reason: err?.message || 'focus_failed' }));
+  return res || { focused: false, reason: 'focus_failed' };
 }
 
 // Normalizes raw helper output into the structured Desktop Context Engine representation
@@ -245,6 +352,7 @@ function normalizeObservation(raw) {
   }
 
   const activeWindow = {
+    windowId: raw.activeWindow?.windowId ?? raw.activeWindow?.hwnd ?? 0,
     title: String(raw.activeWindow?.title || '').trim() || 'Untitled Window',
     processName: String(raw.activeWindow?.processName || 'Unknown'),
     processId: Number(raw.activeWindow?.processId) || 0,
@@ -253,6 +361,8 @@ function normalizeObservation(raw) {
     bounds: raw.activeWindow?.bounds || { x: 0, y: 0, width: 0, height: 0 },
     isMinimized: Boolean(raw.activeWindow?.isMinimized),
     isMaximized: Boolean(raw.activeWindow?.isMaximized),
+    isFullscreen: Boolean(raw.activeWindow?.isFullscreen),
+    isElevated: Boolean(raw.activeWindow?.isElevated),
     isVisible: Boolean(raw.activeWindow?.isVisible),
   };
 
@@ -294,6 +404,7 @@ function normalizeObservation(raw) {
       isOffscreen: Boolean(el.isOffscreen),
       isEnabled: el.isEnabled !== false,
       isFocused: Boolean(el.isFocused),
+      isPassword: Boolean(el.isPassword),
       bounds: el.bounds || { x: 0, y: 0, width: 0, height: 0 },
       patterns: Array.isArray(el.patterns) ? el.patterns : [],
       toggleState: el.toggleState || null,
@@ -308,14 +419,43 @@ function normalizeObservation(raw) {
     limitations.push('Application exposed no accessible UI elements (may use custom non-standard rendering or hardware canvas)');
   }
 
+  const openWindows = Array.isArray(raw.openWindows)
+    ? raw.openWindows
+        .filter((w) => w && typeof w === 'object')
+        .slice(0, 16)
+        .map((w) => ({
+          windowId: Number(w.windowId) || 0,
+          processName: String(w.processName || ''),
+          title: String(w.title || '').trim(),
+          isMinimized: Boolean(w.isMinimized),
+          isActive: Boolean(w.isActive),
+        }))
+    : [];
+
   const observation = {
     activeWindow,
+    openWindows,
     observationSource: 'windows-ui-automation',
     observedAt: raw.observedAt || new Date().toISOString(),
     durationMs: raw.durationMs || 0,
     elementCount: elements.length,
     elements,
     limitations,
+  };
+
+  // Spatial coordinate normalization & compact targetable UI elements extraction
+  const spatialCtx = spatial.extractSpatialContext(observation, getSpatialOptions());
+  observation.spatial = spatialCtx;
+  observation.targetableElements = spatialCtx.targetableElements;
+  observation.spatialSummary = spatial.formatSpatialContextForAI(spatialCtx);
+  observation.activeWindow = {
+    ...activeWindow,
+    windowId: spatialCtx.activeWindow.windowId,
+    isFullscreen: spatialCtx.activeWindow.isFullscreen,
+    isElevated: spatialCtx.activeWindow.isElevated,
+    scaleFactor: spatialCtx.activeWindow.scaleFactor,
+    physicalBounds: spatialCtx.activeWindow.physicalBounds,
+    overlayBounds: spatialCtx.activeWindow.bounds,
   };
 
   // Generate compact, token-efficient semantic summary for LLM consumption
@@ -636,8 +776,14 @@ function getStatus() {
 module.exports = {
   startObserverHelper,
   stopObserverHelper,
+  setSpatialContextProvider,
+  getSpatialOptions,
   observe,
+  sendAction,
+  pollInputState,
   getForegroundInfo,
+  listWindows,
+  focusWindow,
   getLatestObservation,
   onObservationUpdate,
   getStatus,

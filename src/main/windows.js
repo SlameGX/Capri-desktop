@@ -1,15 +1,15 @@
 'use strict';
 
-// Feeds the overlay with the position of the other windows (Windows only), so Capri can
-// sit on them. A small PowerShell helper does the Win32 calls; we turn its physical pixels
-// into the overlay's coordinates.
+// Feeds the overlay with real-time positions & states of top-level windows and the active
+// foreground window (Windows, 120ms lightweight Win32 watcher). Converts OS physical pixels
+// (Per-Monitor V2 DPI, negative multi-monitor coords) into overlay logical CSS coordinates.
 
 const path = require('node:path');
 const readline = require('node:readline');
 const { spawn } = require('node:child_process');
 const { screen } = require('electron');
+const spatial = require('./spatial');
 
-// in the installed app it sits next to the app archive (asarUnpack), where PowerShell can read it
 const SCRIPT = path.join(__dirname, 'windows.ps1').replace(`app.asar${path.sep}`, `app.asar.unpacked${path.sep}`);
 
 function startWindowWatch({ overlay, onUpdate }) {
@@ -22,16 +22,41 @@ function startWindowWatch({ overlay, onUpdate }) {
   const handle = overlay.getNativeWindowHandle();
   const self = handle.length >= 8 ? handle.readBigUInt64LE(0) : BigInt(handle.readUInt32LE(0));
 
-  const toOverlay = (win, bounds) => {
-    const dip = screen.screenToDipRect(null, { x: win.x, y: win.y, width: win.w, height: win.h });
-    return { id: win.id, x: dip.x - bounds.x, y: dip.y - bounds.y, w: dip.width, h: dip.height, max: win.max };
+  const toOverlay = (win, overlayBounds) => {
+    const norm = spatial.physicalToOverlayRect(
+      { x: win.x, y: win.y, width: win.w, height: win.h },
+      overlayBounds,
+      { screenApi: screen },
+    );
+    return {
+      id: win.id,
+      windowId: win.id,
+      title: String(win.title || ''),
+      x: norm.x,
+      y: norm.y,
+      w: norm.width,
+      h: norm.height,
+      bounds: { x: norm.x, y: norm.y, width: norm.width, height: norm.height },
+      isMinimized: Boolean(win.min),
+      isMaximized: Boolean(win.max),
+      isFullscreen: Boolean(win.fullscreen),
+      max: Boolean(win.max),
+      fullscreen: Boolean(win.fullscreen),
+      intersectsOverlay: norm.intersectsOverlay,
+      scaleFactor: norm.scaleFactor,
+    };
   };
 
   const start = () => {
-    child = spawn('powershell.exe', [
-      '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass',
-      '-File', SCRIPT, String(self), String(process.pid),
-    ], { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
+    try {
+      child = spawn('powershell.exe', [
+        '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass',
+        '-File', SCRIPT, String(self), String(process.pid),
+      ], { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
+    } catch (err) {
+      console.error('[capri] failed to spawn window watch:', err.message);
+      return;
+    }
 
     readline.createInterface({ input: child.stdout }).on('line', (line) => {
       let snap;
@@ -40,18 +65,34 @@ function startWindowWatch({ overlay, onUpdate }) {
       } catch {
         return;
       }
-      if (overlay.isDestroyed()) return;
+      if (!overlay || overlay.isDestroyed()) return;
       const bounds = overlay.getBounds();
-      const wins = snap.wins
+      const rawWins = Array.isArray(snap.wins) ? snap.wins : [];
+      const wins = rawWins
         .map((w) => toOverlay(w, bounds))
-        // only what overlaps Capri's screen
-        .filter((w) => w.x < bounds.width && w.x + w.w > 0 && w.y < bounds.height && w.y + w.h > 0);
-      onUpdate({ fg: snap.fg, taskbar: Boolean(snap.taskbar), wins });
+        .filter((w) => w.intersectsOverlay);
+
+      const activeWindow = snap.fgWin ? toOverlay(snap.fgWin, bounds) : (wins.find((w) => w.id === snap.fg) || null);
+      const isFullscreenOnDisplay = Boolean(
+        (activeWindow && activeWindow.isFullscreen && activeWindow.intersectsOverlay) ||
+        (wins[0] && wins[0].id === snap.fg && wins[0].isFullscreen && wins[0].intersectsOverlay)
+      );
+
+      onUpdate({
+        fg: snap.fg || activeWindow?.id || 0,
+        taskbar: Boolean(snap.taskbar),
+        fullscreen: isFullscreenOnDisplay,
+        activeWindow,
+        wins,
+      });
     });
-    child.stderr.on('data', (d) => console.error('[capri] window watch:', String(d).trim()));
+    child.stderr.on('data', (d) => {
+      const msg = String(d).trim();
+      if (msg) console.error('[capri] window watch:', msg);
+    });
     child.on('exit', () => {
       child = null;
-      if (!stopped && restarts++ < 3) setTimeout(start, 3000);
+      if (!stopped && restarts++ < 5) setTimeout(start, 2500);
     });
   };
 
@@ -59,7 +100,7 @@ function startWindowWatch({ overlay, onUpdate }) {
   return {
     stop() {
       stopped = true;
-      child?.kill();
+      try { child?.kill(); } catch {}
     },
   };
 }

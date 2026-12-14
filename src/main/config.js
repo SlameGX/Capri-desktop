@@ -20,6 +20,8 @@ const DEFAULTS = {
   provider: 'ollama', // who answers her chat: a key of llm.js PROVIDERS
   apiKeys: {},       // { openai: 'sk-...' }, else the provider's env variable
   customUrl: '',     // the 'custom' provider: any OpenAI-compatible base URL (http://host:port/v1)
+  vertexProject: '', // optional GCP project ID for standard Vertex AI (empty = Vertex AI Express Mode)
+  vertexLocation: 'global', // optional GCP region for standard Vertex AI (e.g. 'global', 'us-central1')
   claudeCwd: null,   // the folder Claude Code works in (null: your home folder)
   userName: '',      // what she calls you
   persona: '',       // how you want her, in your words (her chat)
@@ -31,6 +33,8 @@ const DEFAULTS = {
   motion: 'auto',    // her animations: 'auto' (like Windows' animation effects), 'full' or 'reduced'
   motionAsked: false, // she asked once, Windows' animations being off, whether to move anyway
   render: 'auto',   // how her window is drawn: 'auto', 'gl' (OpenGL) or 'software' (no graphics card), for PCs that show it black
+  debugOverlay: false, // toggleable spatial bounding-box alignment overlay (Ctrl+Alt+D)
+  autonomyMode: 'confirm-all', // OS action safety mode: 'read-only' | 'confirm-all' | 'safe-auto'
   skin: 'capri-default', // active character/skin id (see src/main/skins.js)
   telegram: {
     enabled: false,

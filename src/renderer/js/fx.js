@@ -376,6 +376,11 @@ export class FxLayer {
     this.add({ type: 'ring', life: 280, x, y, size });
   }
 
+  // Click / scroll visual feedback ripple at the exact target coordinate (strictly click-through).
+  ripple(x, y, { color = COLORS.green, radius = 34, life = 380 } = {}) {
+    this.add({ type: 'ripple', life, x, y, color, radius });
+  }
+
   // Red lightning, her hacking power: a jagged bolt with forks, re-struck every frame.
   // `to` can be a function of time, for a moving target.
   bolt(from, to, { life = 380, forks = 2, width = 3 } = {}) {
@@ -1321,9 +1326,10 @@ export class FxLayer {
       case 'bolt': {
         const frame = Math.floor((now - it.born) / FRAME_MS);
         if (frame % 3 === 2) break; // strobes
+        const a = typeof it.from === 'function' ? it.from(now) : it.from;
         const b = typeof it.to === 'function' ? it.to(now) : it.to;
-        const len = Math.hypot(b.x - it.from.x, b.y - it.from.y);
-        const pts = this.jag(it.from, b, Math.min(22, Math.max(7, len * 0.06)), true);
+        const len = Math.hypot(b.x - a.x, b.y - a.y);
+        const pts = this.jag(a, b, Math.min(22, Math.max(7, len * 0.06)), true);
         ctx.save();
         ctx.lineJoin = 'miter';
         this.stroke(pts, COLORS.violet, it.width + 1, -1.5, 1.5);
@@ -1786,6 +1792,35 @@ export class FxLayer {
           ctx.fillRect(tx, ty, tw, 19);
           ctx.fillStyle = COLORS.paper;
           ctx.fillText(it.label, tx + 7, ty + 13.5);
+        }
+        ctx.restore();
+        break;
+      }
+      case 'ripple': {
+        ctx.save();
+        const alpha = Math.max(0, 1 - t);
+        const r1 = 6 + t * it.radius;
+        const r2 = 2 + Math.max(0, t - 0.18) * (it.radius * 0.72);
+        ctx.globalAlpha = alpha * 0.9;
+        ctx.strokeStyle = COLORS.violet;
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.arc(it.x - 1.5, it.y + 1.5, r1, 0, Math.PI * 2);
+        ctx.stroke();
+
+        ctx.strokeStyle = it.color || COLORS.green;
+        ctx.lineWidth = 2.2;
+        ctx.beginPath();
+        ctx.arc(it.x, it.y, r1, 0, Math.PI * 2);
+        ctx.stroke();
+
+        if (r2 > 4) {
+          ctx.globalAlpha = alpha * 0.65;
+          ctx.strokeStyle = COLORS.paper;
+          ctx.lineWidth = 1.4;
+          ctx.beginPath();
+          ctx.arc(it.x, it.y, r2, 0, Math.PI * 2);
+          ctx.stroke();
         }
         ctx.restore();
         break;

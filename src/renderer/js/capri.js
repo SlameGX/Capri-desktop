@@ -23,6 +23,105 @@ const GREEN = [0.21, 1, 0.48];
 const INK = [0.08, 0.06, 0.11];
 const RED = [1, 0.13, 0.32];
 
+const FAST_DRAG_DIST_PX = 135;
+const FAST_DRAG_SPEED_PX_S = 820;
+const RESIZE_DETACH_PX = 10;
+
+export function normalizeRect(raw) {
+  if (!raw || typeof raw !== 'object') return null;
+  const x = Number(raw.x);
+  const y = Number(raw.y);
+  const w = Number(raw.w ?? raw.width);
+  const h = Number(raw.h ?? raw.height);
+  if (!Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(w) || !Number.isFinite(h)) return null;
+  if (w <= 0 || h <= 0) return null;
+  return { x, y, w, h, width: w, height: h };
+}
+
+/**
+ * Computes a safe standing position next to or immediately above `rawRect`
+ * so Capri's body never covers the target UI element and never leaves screen bounds.
+ */
+export function computeElementStandSpot(rawRect, { view, scale = 0.6, floor = null, currentX = null } = {}) {
+  const rect = normalizeRect(rawRect);
+  const vw = Math.max(320, Number(view?.w ?? view?.width) || 1920);
+  const vh = Math.max(240, Number(view?.h ?? view?.height) || 1080);
+  const groundY = Number.isFinite(floor) ? floor : (Number(view?.floor) || vh) - 6;
+
+  const halfW = Math.round(58 * scale);
+  const bodyH = Math.round(255 * scale);
+  const minX = Math.round(40 * scale + 15);
+  const maxX = Math.max(minX, vw - minX);
+  const minY = Math.min(groundY, Math.round(SPRITE.feet.y * scale * 0.52 + 12));
+  const maxY = Math.max(minY, groundY);
+
+  if (!rect) {
+    const fallbackX = clamp(Number.isFinite(currentX) ? currentX : vw * 0.5, minX, maxX);
+    return { x: fallbackX, y: maxY, face: 1, placement: 'ground' };
+  }
+
+  const gap = Math.round(28 * scale + 18);
+  const shoulderToFeet = (SPRITE.feet.y - SPRITE.shoulder.y) * scale;
+  const rectCenterX = rect.x + rect.w * 0.5;
+  const rectCenterY = rect.y + rect.h * 0.5;
+
+  // Preferred foot Y when standing beside the element
+  const sideY = rectCenterY > vh * 0.58
+    ? maxY
+    : clamp(Math.round(rectCenterY + shoulderToFeet * 0.65), minY, maxY);
+
+  const leftX = Math.round(rect.x - halfW - gap);
+  const rightX = Math.round(rect.x + rect.w + halfW + gap);
+  const aboveY = Math.round(rect.y - 10);
+
+  const canLeft = leftX >= minX && (leftX + halfW <= rect.x - 4);
+  const canRight = rightX <= maxX && (rightX - halfW >= rect.x + rect.w + 4);
+  const canAbove = aboveY >= minY && aboveY <= maxY;
+
+  let chosenX;
+  let chosenY = sideY;
+  let placement = 'side';
+
+  if (canLeft && canRight) {
+    if (Number.isFinite(currentX)) {
+      chosenX = Math.abs(currentX - leftX) <= Math.abs(currentX - rightX) ? leftX : rightX;
+    } else {
+      const roomLeft = rect.x;
+      const roomRight = vw - (rect.x + rect.w);
+      chosenX = roomRight >= roomLeft ? rightX : leftX;
+    }
+    placement = chosenX === leftX ? 'left' : 'right';
+  } else if (canRight) {
+    chosenX = rightX;
+    placement = 'right';
+  } else if (canLeft) {
+    chosenX = leftX;
+    placement = 'left';
+  } else if (canAbove) {
+    chosenX = clamp(Math.round(rectCenterX), minX, maxX);
+    chosenY = aboveY;
+    placement = 'above';
+  } else {
+    // Wide element near top of screen: stand below it or at unobtrusive side edge
+    const belowY = Math.round(rect.y + rect.h + bodyH + 14);
+    if (belowY <= maxY) {
+      chosenX = clamp(Math.round(rectCenterX), minX, maxX);
+      chosenY = clamp(belowY, minY, maxY);
+      placement = 'below';
+    } else {
+      chosenX = rectCenterX < vw * 0.5 ? maxX : minX;
+      chosenY = maxY;
+      placement = chosenX === maxX ? 'right-edge' : 'left-edge';
+    }
+  }
+
+  chosenX = clamp(chosenX, minX, maxX);
+  chosenY = clamp(chosenY, minY, maxY);
+  const face = rectCenterX < chosenX ? 1 : -1;
+
+  return { x: chosenX, y: chosenY, face, placement };
+}
+
 export function resolveAnglePose({
   hasLeft = false,
   hasRight = false,
@@ -40,7 +139,6 @@ export function resolveAnglePose({
     stance === 'walk'
     || stance === 'climb'
     || stance === 'wall_slide'
-    || (stance === 'peek' && (peekSide === 'left' || peekSide === 'right'))
     || Boolean(pointing)
     || Boolean(actDirectional)
   );
@@ -94,6 +192,18 @@ export class Capri {
     this.climbState = null;
     this.slideState = null;
     this.wallHangUntil = 0;
+
+    // Spatial window tracking, smooth perch follow, fullscreen guard & AI target state
+    this.perchFollowTarget = null;
+    this.lastPerchFollowAt = 0;
+    this._trackedWinSnap = null;
+    this.autoFollowActiveWindow = false;
+    this._activeFollowTimer = 0;
+    this._lastActiveFollowAt = 0;
+    this.fullscreenPassive = false;
+    this.targetElement = null;
+    this.onTargetChange = null;
+    this.onDebugState = null;
 
     this.p = {
       seed: 0, boil: 0.9, hair: 0, head: 0, mane: 0, armL: 0, armR: 0, longL: 1, longR: 1, sit: 0, kickL: 0, kickR: 0,
@@ -213,11 +323,33 @@ export class Capri {
     this.canvas.style.transformOrigin = `${fx}px ${fy}px`;
   }
 
+  get attachedWindowId() {
+    return this.perch && this.perch.id !== 'taskbar' ? this.perch.id : null;
+  }
+
+  screenLimits() {
+    const s = this.scale;
+    const minX = Math.round(40 * s + 15);
+    const maxX = Math.max(minX, this.view.w - minX);
+    const minY = Math.min(this.floor, Math.round(SPRITE.feet.y * s * 0.45 + 8));
+    const maxY = Math.max(minY, this.view.h - 2);
+    return { minX, maxX, minY, maxY };
+  }
+
+  clampToScreen(pos = this.pos) {
+    const { minX, maxX, minY, maxY } = this.screenLimits();
+    pos.x = clamp(Number.isFinite(pos.x) ? pos.x : minX, minX, maxX);
+    pos.y = clamp(Number.isFinite(pos.y) ? pos.y : this.floor, minY, maxY);
+    return pos;
+  }
+
   setView(w, h, floor = h) {
     this.view = { w, h, floor };
-    if (this.stance === 'stand') {
-      this.pos.x = clamp(this.pos.x, 60, w - 60);
-      this.pos.y = clamp(this.pos.y, SPRITE.height * this.scale, floor - 4);
+    if (this.stance !== 'peek') {
+      this.clampToScreen(this.pos);
+      if (this.stance === 'stand') {
+        this.pos.y = Math.min(this.pos.y, this.floor);
+      }
     }
     this.place();
   }
@@ -235,7 +367,7 @@ export class Capri {
       peekSide: this.peekSide,
       vx: this.vx,
       pointing: Boolean(this.pointing),
-      actDirectional: this.act?.player?.name === 'trip',
+      actDirectional: this.act?.player?.name === 'trip' || this.act?.player?.name === 'lose_balance',
     });
     this.activeAngle = pose.angle;
     this.flipX = pose.flipX;
@@ -244,6 +376,9 @@ export class Capri {
   }
 
   place() {
+    if (this.stance !== 'peek') {
+      this.clampToScreen(this.pos);
+    }
     this.syncAnglePose();
     const s = this.scale;
     const left = this.pos.x - (SPRITE.pad + SPRITE.feet.x) * s;
@@ -252,6 +387,7 @@ export class Capri {
     this.root.style.transform = `translate3d(${Math.round(left)}px, ${Math.round(top)}px, 0)`;
     this.canvas.style.transform = `rotate(${turn.toFixed(2)}deg) scale(${((this.flipX ?? this.facing) * this.sx).toFixed(3)}, ${this.sy.toFixed(3)})`;
     this.onMove?.(this.head());
+    this.onDebugState?.();
   }
 
   // her face on screen, plus `top`: the tips of her mane
@@ -351,18 +487,187 @@ export class Capri {
   // ---------- windows ----------
 
   setWindows(data) {
-    this.windows = data;
-    if (this.stance !== 'sit' || this.busy || this.dragging) return;
-    const win = this.perchWin(this.perch.id);
-    const dx = win ? clamp(this.perch.dx, 50, win.w - 60) : 0;
-    if (!win || !this.canSit(win) || this.covered(win, win.x + dx)) {
-      this.fall(); // the ledge is gone (closed, minimized, maximized or covered)
+    if (!data || typeof data !== 'object') return;
+    const now = performance.now();
+    const prevFg = this.windows?.fg || 0;
+    this.windows = {
+      fg: data.fg || 0,
+      taskbar: Boolean(data.taskbar),
+      fullscreen: Boolean(data.fullscreen),
+      activeWindow: data.activeWindow || null,
+      wins: Array.isArray(data.wins) ? data.wins : [],
+    };
+
+    // 1. Fullscreen guard: step aside & go passive automatically when a fullscreen app covers the display
+    const fgWinCandidate = this.windows.activeWindow || this.windows.wins.find((w) => w.id === this.windows.fg);
+    const isFs = Boolean(this.windows.fullscreen || fgWinCandidate?.isFullscreen || fgWinCandidate?.fullscreen);
+    if (isFs && !this.fullscreenPassive) {
+      this.enterFullscreenPassive();
       return;
     }
-    const to = this.seat(win, dx);
-    if (to.x !== this.pos.x || to.y !== this.pos.y) {
-      this.pos = to; // ride along with the window
+    if (!isFs && this.fullscreenPassive) {
+      this.exitFullscreenPassive();
+    }
+    if (this.fullscreenPassive) return;
+
+    // 2. Attached window tracking (sitting OR walking along a window's top edge)
+    const attachedId = this.attachedWindowId;
+    const onWindowPerch = attachedId !== null && (this.stance === 'sit' || this.stance === 'walk');
+
+    if (onWindowPerch && !this.busy && !this.dragging) {
+      const win = this.perchWin(attachedId);
+      const rawDx = this.stance === 'walk' && win ? (this.pos.x - (this._trackedWinSnap?.x ?? win.x)) : (this.perch?.dx ?? 60);
+      const dx = win ? clamp(rawDx, 40, Math.max(40, win.w - 45)) : 0;
+
+      if (!win || win.isMinimized || win.isFullscreen || !this.canSit(win) || this.covered(win, win.x + dx)) {
+        this.loseBalanceAndFall({ reason: 'closed_or_hidden' });
+        return;
+      }
+
+      const prev = this._trackedWinSnap;
+      if (prev && prev.id === win.id) {
+        const dw = Math.abs(win.w - prev.w);
+        const dh = Math.abs(win.h - prev.h);
+        if (dw > RESIZE_DETACH_PX || dh > RESIZE_DETACH_PX) {
+          this.loseBalanceAndFall({ reason: 'resized', vx: (Math.random() - 0.5) * 90, vy: -95 });
+          return;
+        }
+
+        const moveDx = win.x - prev.x;
+        const moveDy = win.y - prev.y;
+        const dist = Math.hypot(moveDx, moveDy);
+        const rawDt = (now - prev.t) / 1000;
+        const dt = Math.max(0.05, rawDt);
+        const speed = dist / dt;
+        const isFastDrag = dist > FAST_DRAG_DIST_PX || (dist > 60 && rawDt >= 0.035 && speed > FAST_DRAG_SPEED_PX_S);
+
+        if (isFastDrag) {
+          const inertiaVx = clamp(-(moveDx / dt) * 0.22, -320, 320);
+          this.loseBalanceAndFall({ reason: 'fast_drag', vx: inertiaVx, vy: -115 });
+          return;
+        }
+
+        // Smoothly follow gentle window movement
+        if (moveDx !== 0 || moveDy !== 0) {
+          this.perch.dx = dx;
+          if (this.stance === 'walk' && this.walkState?.win?.id === win.id) {
+            this.walkState.win = win;
+            this.walkState.targetX = clamp(this.walkState.targetX + moveDx, win.x + 35, win.x + win.w - 35);
+            this.pos.x += moveDx;
+            this.pos.y = this.ledgeStand(win, dx).y;
+            this.place();
+          } else {
+            const to = this.seat(win, dx);
+            if (reducedMotion.matches) {
+              this.pos = to;
+              this.perchFollowTarget = null;
+              this.place();
+            } else {
+              this.perchFollowTarget = to;
+              this.lastPerchFollowAt = now;
+            }
+          }
+        }
+      }
+
+      this._trackedWinSnap = { id: win.id, x: win.x, y: win.y, w: win.w, h: win.h, t: now };
+    } else if (!onWindowPerch) {
+      this._trackedWinSnap = null;
+      this.perchFollowTarget = null;
+    }
+
+    // 3. Local active-window follow (zero LLM calls): if autoFollowActiveWindow is active and foreground changed
+    if (this.autoFollowActiveWindow && this.windows.fg && this.windows.fg !== prevFg && !this.busy && !this.dragging && !this.pointing) {
+      if (this.attachedWindowId !== this.windows.fg) {
+        clearTimeout(this._activeFollowTimer);
+        this._activeFollowTimer = setTimeout(() => {
+          if (!this.autoFollowActiveWindow || this.busy || this.dragging || this.fullscreenPassive) return;
+          if (performance.now() - this._lastActiveFollowAt < 1200) return;
+          const nextFg = this.windows.wins.find((w) => w.id === this.windows.fg);
+          if (nextFg && this.canSit(nextFg) && this.attachedWindowId !== nextFg.id) {
+            this._lastActiveFollowAt = performance.now();
+            this.perchOnWindow(nextFg).catch(() => {});
+          }
+        }, 260);
+      }
+    }
+
+    this.onDebugState?.();
+  }
+
+  enterFullscreenPassive() {
+    this.fullscreenPassive = true;
+    clearTimeout(this._activeFollowTimer);
+    this.stopPointing();
+    this.stopWalking();
+    this.stopClimbing();
+    this.perch = null;
+    this.perchFollowTarget = null;
+    this._trackedWinSnap = null;
+    if (!this.stowed && !this.dormant) {
+      const { maxX } = this.screenLimits();
+      this.endAct(false);
+      this.vx = 0;
+      this.vy = 0;
+      this.tilt = 0;
+      this.pos = { x: maxX, y: this.floor };
+      this.facing = 1;
+      this.setStance('stand');
       this.place();
+      tween(this.p, { alpha: 0.32, sparkle: 0.25, boil: 0.3 }, 280, ease.out);
+    }
+    this.onDebugState?.();
+  }
+
+  exitFullscreenPassive() {
+    if (!this.fullscreenPassive) return;
+    this.fullscreenPassive = false;
+    if (!this.stowed && !this.dormant) {
+      const targetAlpha = this.mode === 'sleep' ? 0.55 : 1;
+      tween(this.p, { alpha: targetAlpha, sparkle: this.mode === 'sleep' ? 0.35 : 1, boil: this.mode === 'sleep' ? 0.4 : 0.9 }, 260, ease.out);
+      this.place();
+    }
+    this.onDebugState?.();
+  }
+
+  loseBalanceAndFall({ vx = 0, vy = -95, reason = 'window_lost' } = {}) {
+    const detachedId = this.attachedWindowId;
+    this._ignoreLedgeId = detachedId;
+    this._ignoreLedgeUntil = performance.now() + 450;
+    this.stopPointing();
+    this.walkState = null;
+    this.perch = null;
+    this.perchFollowTarget = null;
+    this._trackedWinSnap = null;
+    this.fall({ vx, vy, flung: false });
+    this.lastDetachReason = reason;
+    if (!reducedMotion.matches && !this.stowed && !this.dormant) {
+      const dir = vx < 0 ? -1 : 1;
+      this.perform('lose_balance', dir);
+    }
+    this.onDebugState?.();
+  }
+
+  fallToSafeGround() {
+    try {
+      clearTimeout(this._activeFollowTimer);
+      this.busy = false;
+      this.stopPointing();
+      this.walkState = null;
+      this.climbState = null;
+      this.slideState = null;
+      this.perch = null;
+      this.perchFollowTarget = null;
+      this._trackedWinSnap = null;
+      this.vx = 0;
+      this.vy = 0;
+      this.tilt = 0;
+      this.pos.y = this.floor;
+      this.clampToScreen(this.pos);
+      this.setStance('stand');
+      this.place();
+    } catch {
+      // Never allow fallback recovery to throw
     }
   }
 
@@ -371,10 +676,17 @@ export class Capri {
     return { x: win.x + dx, y: win.y + 3 + (SPRITE.feet.y - SPRITE.hip) * this.scale };
   }
 
+  // Where her feet go when standing/walking upright along the window's top edge (`window.y - petHeight` box).
+  ledgeStand(win, dx) {
+    return { x: win.x + dx, y: win.y + 2 };
+  }
+
   canSit(win) {
+    if (!win) return false;
     if (win.id === 'taskbar') return true;
-    const roomAbove = SPRITE.hip * this.scale + 12;
-    return !win.max && win.w > 260 && win.y > roomAbove && win.y < this.view.floor - 80;
+    if (win.isMinimized || win.isFullscreen || win.fullscreen) return false;
+    const roomAbove = Math.round((SPRITE.hip - 75) * this.scale);
+    return !win.max && !win.isMaximized && win.w > 240 && win.y > roomAbove && win.y < this.view.floor - 70;
   }
 
   // Is her spot on that ledge hidden under a window that's above it?
@@ -426,7 +738,7 @@ export class Capri {
   // ---------- frame loop ----------
 
   interval() {
-    if (this.stance === 'fall' || this.stance === 'walk' || this.stance === 'climb' || this.stance === 'wall_slide') return 0;
+    if (this.stance === 'fall' || this.stance === 'walk' || this.stance === 'climb' || this.stance === 'wall_slide' || this.perchFollowTarget) return 0;
     if (this.busy || this.act?.player.act.fps === 24) return ON_ONES;
     return this.mode === 'sleep' ? ASLEEP : ON_TWOS;
   }
@@ -516,7 +828,31 @@ export class Capri {
     if (cue) this.onCue(cue);
   }
 
+  updatePerchFollow(now) {
+    if (!this.perchFollowTarget) return;
+    if (this.stance !== 'sit' || !this.attachedWindowId || this.busy || this.dragging) {
+      this.perchFollowTarget = null;
+      return;
+    }
+    const dt = Math.min(0.05, Math.max(0.004, (now - (this.lastPerchFollowAt || now)) / 1000));
+    this.lastPerchFollowAt = now;
+    const k = 1 - Math.exp(-22 * dt);
+    const dx = this.perchFollowTarget.x - this.pos.x;
+    const dy = this.perchFollowTarget.y - this.pos.y;
+    if (Math.hypot(dx, dy) < 0.6) {
+      this.pos = { ...this.perchFollowTarget };
+      this.perchFollowTarget = null;
+    } else {
+      this.pos.x += dx * k;
+      this.pos.y += dy * k;
+    }
+    this.place();
+  }
+
   behave(now) {
+    if (this.perchFollowTarget) {
+      this.updatePerchFollow(now);
+    }
     if (this.stance === 'fall') {
       this.updateFall(now);
       return;
@@ -537,7 +873,7 @@ export class Capri {
       this.updateWallHang(now);
       return;
     }
-    if (this.busy || this.dragging) return;
+    if (this.busy || this.dragging || this.fullscreenPassive) return;
 
     if (now > this.nextTwitch) {
       this.nextTwitch = now + rand(5000, 13000);
@@ -699,7 +1035,7 @@ export class Capri {
   // ---------- acting ----------
 
   // Play an act from acting.js. Resolves when it's over (or cut off by a stronger one).
-  perform(name, dir = 0, { reach = 1 } = {}) {
+  perform(name, dir = 0, { reach = 1, force = false } = {}) {
     if (this.stowed || this.dormant) return Promise.resolve(); // nobody to act: she's in her biochip, or just her mask
     const act = ACTS[name];
     if (reducedMotion.matches && act.fps === 24) {
@@ -707,7 +1043,7 @@ export class Capri {
       return Promise.resolve();
     }
     const next = new Player(name, { dir, reach });
-    if (this.act && this.act.player.priority > next.priority) return Promise.resolve();
+    if (!force && this.act && this.act.player.priority > next.priority) return Promise.resolve();
     this.endAct(false);
     return new Promise((done) => {
       this.act = { player: next, done };
@@ -746,6 +1082,15 @@ export class Capri {
     this.wallSide = wallSide;
     this.p.sit = stance === 'sit' ? 1 : 0;
     this.base = this.restBase(dir);
+    if (perch && perch.id !== 'taskbar') {
+      const win = this.perchWin(perch.id);
+      if (win) {
+        this._trackedWinSnap = { id: win.id, x: win.x, y: win.y, w: win.w, h: win.h, t: performance.now() };
+      }
+    } else if (!perch) {
+      this._trackedWinSnap = null;
+      this.perchFollowTarget = null;
+    }
     this.pivot();
   }
 
@@ -1054,15 +1399,13 @@ export class Capri {
         break;
       case 'zap':
         if (this.zapAt) {
-          const { x, y, side } = this.zapAt;
-          this.fx.bolt(this.limb(side).hand, { x, y }, { life: 240, forks: 2, width: 3 });
-          this.fx.burst(x, y, { count: 8, power: 0.35, spread: 16 });
-          this.fx.ring(x, y, { size: 0.22 });
-          this.voice.play('bolt');
+          this.fireActionLightning(this.zapAt);
         }
         break;
       case 'grin':
-        if (this.zapAt && Math.random() < 0.6) this.fx.cutin(...this.cutinAt(-this.zapAt.dir), { kind: 'look', life: 560 });
+        if (this.zapAt && !this.zapAt.noCutin && Math.random() < 0.6) {
+          this.fx.cutin(...this.cutinAt(-this.zapAt.dir), { kind: 'look', life: 560 });
+        }
         this.zapAt = null;
         break;
       // pointing at something (pointAt)
@@ -1132,6 +1475,17 @@ export class Capri {
         this.p.glitch = 0.22;
         setTimeout(() => { this.p.glitch = 0; }, 90);
         this.onTripFall?.();
+        break;
+      case 'action_tap':
+        this.voice.play('tick');
+        break;
+      case 'type_tick':
+        this.voice.play('blip', { mood: 'work' });
+        this.fx.glyph(h.x + (this.facing > 0 ? -36 : 36) * s, h.y - 12 * s);
+        break;
+      case 'action_confused':
+        this.voice.play('blip', { mood: 'alert' });
+        this.twitch();
         break;
       default:
         if (this.sky) this.skyCue(cue);
@@ -1276,18 +1630,32 @@ export class Capri {
   }
 
   // Come back at `to`: a column of light down to her, the body unfolding, two impact frames.
-  async arrive(to, { face = null, stance = 'stand', perch = null, peekSide = null, dir = 0, fromHead = null, beam = true } = {}) {
+  async arrive(to, { face = null, stance = 'stand', perch = null, peekSide = null, wallSide = null, dir = 0, fromHead = null, beam = true } = {}) {
     const p = this.p;
     const s = this.scale;
-    const facing = face ?? (to.x > this.view.w / 2 ? 1 : -1);
-    const toHead = this.head(to, facing);
+    const minX = 40 * s + 15;
+    const maxX = this.view.w - (40 * s + 15);
+    const inferredWall = wallSide
+      || (to.y < this.floor - 40 && to.x <= minX + 18 ? 'left' : (to.y < this.floor - 40 && to.x >= maxX - 18 ? 'right' : null));
+    const shouldWallHang = stance === 'wall_hang' || (stance === 'stand' && !perch && Boolean(inferredWall));
+    const targetStance = shouldWallHang ? 'wall_hang' : stance;
+    const resolvedWall = shouldWallHang ? (inferredWall || (to.x < this.view.w / 2 ? 'left' : 'right')) : wallSide;
+    const facing = shouldWallHang
+      ? (resolvedWall === 'left' ? 1 : -1)
+      : (face ?? (to.x > this.view.w / 2 ? 1 : -1));
+    const resolvedDir = shouldWallHang ? (resolvedWall === 'left' ? -1 : 1) : dir;
+    const arrivePos = shouldWallHang ? { x: resolvedWall === 'left' ? minX : maxX, y: to.y } : { ...to };
+    const toHead = this.head(arrivePos, facing);
     if (fromHead && !reducedMotion.matches) {
       this.fx.streak(fromHead.x, fromHead.y, toHead.x, toHead.y);
       await sleep(60);
     }
-    this.pos = { ...to };
+    this.pos = arrivePos;
     this.facing = facing;
-    this.setStance(stance, { perch, peekSide, dir });
+    this.setStance(targetStance, { perch, peekSide, wallSide: resolvedWall, dir: resolvedDir });
+    if (targetStance === 'wall_hang') {
+      this.wallHangUntil = performance.now() + rand(3500, 7500);
+    }
     this.place();
 
     if (reducedMotion.matches) {
@@ -1534,24 +1902,26 @@ export class Capri {
     return true;
   }
 
-  // Lean in from an edge of the screen: vanish, then slide in on twos, three drawings.
+  // Lean in from an edge of the screen: for left/right walls, teleport in front-facing and grab the wall (wall_hang).
   async peek(side = pick(['left', 'right', 'top'])) {
     if (this.busy) return;
     const s = this.scale;
     const { w, h } = this.view;
+    const minX = 40 * s + 15;
+    const maxX = w - (40 * s + 15);
     let at, from, facing, dir;
     if (side === 'left') {
-      const y = rand(h * 0.55, this.floor);
-      facing = -1;
-      dir = 1;
-      at = { x: 14 * s, y };
-      from = { x: -170 * s, y };
-    } else if (side === 'right') {
-      const y = rand(h * 0.55, this.floor);
+      const y = rand(h * 0.32, Math.max(h * 0.42, this.floor - 90));
       facing = 1;
       dir = -1;
-      at = { x: w - 14 * s, y };
-      from = { x: w + 170 * s, y };
+      at = { x: minX, y };
+      from = { x: -120 * s, y };
+    } else if (side === 'right') {
+      const y = rand(h * 0.32, Math.max(h * 0.42, this.floor - 90));
+      facing = -1;
+      dir = 1;
+      at = { x: maxX, y };
+      from = { x: w + 120 * s, y };
     } else {
       // hanging upside down from the top edge, only the head and the mane showing
       const x = rand(w * 0.2, w * 0.8);
@@ -1567,20 +1937,32 @@ export class Capri {
     if (this.p.alpha > 0) await this.vanish();
     this.pos = { ...from };
     this.facing = facing;
-    this.setStance('peek', { peekSide: side, dir });
+    if (side === 'left' || side === 'right') {
+      this.setStance('wall_hang', { wallSide: side, dir });
+    } else {
+      this.setStance('peek', { peekSide: side, dir });
+    }
     this.p.collapse = 0;
     this.p.dissolve = 0;
     this.p.glitch = 0;
     this.p.split = 0;
     this.p.alpha = this.mode === 'sleep' ? 0.55 : 1;
     if (reducedMotion.matches) {
-      this.pos = at;
+      this.pos = { ...at };
+      this.place();
     } else {
       for (const k of [0.45, 0.8, 1]) {
         this.pos = { x: lerp(from.x, at.x, k), y: lerp(from.y, at.y, k) };
+        this.syncAnglePose();
         this.drawFrame();
         await sleep(ON_TWOS);
       }
+    }
+    if (side === 'left' || side === 'right') {
+      this.hangOnWall(side);
+      this.busy = false;
+      this.onTeleport?.('end');
+      return;
     }
     this.peekFrom = from;
     this.peekUntil = performance.now() + rand(15000, 40000);
@@ -1814,6 +2196,7 @@ export class Capri {
       const nextHip = nextY - hipOffset;
 
       for (const win of this.windows.wins) {
+        if (this._ignoreLedgeId === win.id && now < (this._ignoreLedgeUntil || 0)) continue;
         if (!this.canSit(win)) continue;
         if (prevHip <= win.y + 6 && nextHip >= win.y - 6) {
           if (nextX >= win.x + 40 && nextX <= win.x + win.w - 40 && !this.covered(win, nextX)) {
@@ -2034,13 +2417,477 @@ export class Capri {
   }
 
   // Done showing: the line reels back into her finger, the reticle lets go, the arm snaps back.
-  stopPointing() {
+  stopPointing({ clearTarget = false } = {}) {
     const pt = this.pointing;
+    if (clearTarget && this.targetElement) {
+      this.targetElement = null;
+      this.onTargetChange?.(null);
+    }
     if (!pt) return;
     this.pointing = null;
     pt.pointer?.retract();
     this.base = this.restBase();
     if (!this.busy && !this.hidden && this.stance === 'stand') this.perform('unpoint', pt.dir);
+  }
+
+  // Smooth parabolic jump arc to `to` (stays strictly inside screen bounds).
+  async jumpTo(to, { face = null, stance = 'stand', perch = null, durationMs = null } = {}) {
+    if (this.stowed) return false;
+    if (this.dormant) await this.rouse();
+    if (this.stance === 'peek') await this.unpeek();
+    this.stopWalking();
+    this.stopClimbing();
+    this.stopPointing();
+
+    const dest = this.clampToScreen({ x: to.x, y: to.y });
+    const facing = face ?? (dest.x < this.pos.x ? 1 : -1);
+
+    if (reducedMotion.matches) {
+      this.pos = { ...dest };
+      this.facing = facing;
+      this.setStance(stance, { perch });
+      this.place();
+      return true;
+    }
+
+    const from = { ...this.pos };
+    const dist = Math.hypot(dest.x - from.x, dest.y - from.y);
+    if (dist < 14 && this.stance === stance && this.perch?.id === perch?.id) {
+      this.facing = facing;
+      this.place();
+      return true;
+    }
+
+    this.busy = true;
+    this.wake();
+    this.endAct(false);
+    this.facing = dest.x < from.x ? 1 : -1;
+    this.setStance('stand');
+
+    const dur = durationMs ?? Math.round(clamp(280 + dist * 0.34, 280, 560));
+    const arcHeight = clamp(65 + Math.abs(dest.x - from.x) * 0.18 + Math.max(0, from.y - dest.y) * 0.32, 65, 220);
+    const s = this.scale;
+    this.voice.play('rise');
+    this.fx.burst(from.x, from.y - 6, { count: 8, power: 0.4, spread: 24 * s });
+
+    const t0 = performance.now();
+    await new Promise((done) => {
+      const step = () => {
+        const u = clamp((performance.now() - t0) / dur, 0, 1);
+        const eu = ease.inOut(u);
+        const arc = 4 * u * (1 - u) * arcHeight;
+        this.pos = this.clampToScreen({
+          x: lerp(from.x, dest.x, eu),
+          y: lerp(from.y, dest.y, u) - arc,
+        });
+        this.sy = u < 0.15 ? 1.12 : u > 0.88 ? 0.92 : 1.04;
+        this.sx = u < 0.15 ? 0.91 : u > 0.88 ? 1.06 : 0.97;
+        this.place();
+        if (u < 1) requestAnimationFrame(step);
+        else done();
+      };
+      requestAnimationFrame(step);
+    });
+
+    this.sx = 1;
+    this.sy = 1;
+    this.pos = { ...dest };
+    this.facing = facing;
+    this.busy = false;
+    this.settleLanded(stance, perch);
+    return true;
+  }
+
+  walkToAsync(targetX, opts = {}) {
+    return new Promise((resolve) => {
+      const ok = this.walkTo(targetX, {
+        ...opts,
+        allowTrip: false,
+        onDone: () => resolve(true),
+      });
+      if (!ok) resolve(false);
+    });
+  }
+
+  // Perch onto a specific window's top edge (can sit or walk along it).
+  async perchOnWindow(win, { dx = null, walk = false } = {}) {
+    try {
+      if (!win || !this.canSit(win) || this.fullscreenPassive) return false;
+      if (this.stowed) await this.unstow();
+      if (this.dormant) await this.rouse();
+      this.wake();
+      this.stopPointing({ clearTarget: true });
+
+      const minDx = 50;
+      const maxDx = Math.max(minDx, win.w - 60);
+      const chosenDx = clamp(
+        dx ?? clamp(win.w * 0.62, minDx, maxDx),
+        minDx,
+        maxDx,
+      );
+      if (this.covered(win, win.x + chosenDx)) return false;
+
+      if (this.attachedWindowId === win.id && this.stance === 'sit') {
+        if (walk) this.walkLedge(win, { dx: chosenDx });
+        return true;
+      }
+
+      const targetSeat = this.seat(win, chosenDx);
+      await this.jumpTo(targetSeat, {
+        stance: 'sit',
+        perch: { id: win.id, dx: chosenDx },
+        face: this.towardCenter(),
+      });
+
+      if (walk && this.attachedWindowId === win.id) {
+        this.walkLedge(win);
+      }
+      return true;
+    } catch {
+      this.fallToSafeGround();
+      return false;
+    }
+  }
+
+  // Perch onto the currently focused (foreground) window's top edge, or topmost sit-able window.
+  async perchOnActiveWindow({ walk = false } = {}) {
+    try {
+      if (this.fullscreenPassive) return { ok: false, reason: 'fullscreen' };
+      const wins = this.windows?.wins || [];
+      const fgWin = wins.find((w) => w.id === this.windows.fg && this.canSit(w))
+        || wins.find((w) => this.canSit(w));
+      if (!fgWin) return { ok: false, reason: 'no_sitable_window' };
+
+      this.autoFollowActiveWindow = true;
+      this._lastActiveFollowAt = performance.now();
+      const ok = await this.perchOnWindow(fgWin, { walk });
+      return { ok, windowId: fgWin.id, title: fgWin.title || '' };
+    } catch {
+      this.fallToSafeGround();
+      return { ok: false, reason: 'error' };
+    }
+  }
+
+  // Leave any window perch / element target and return safely to the screen floor.
+  async returnToGround() {
+    try {
+      this.autoFollowActiveWindow = false;
+      clearTimeout(this._activeFollowTimer);
+      this.stopPointing({ clearTarget: true });
+      this.stopWalking();
+      this.stopClimbing();
+
+      if (this.stowed) await this.unstow();
+      if (this.dormant) await this.rouse();
+      this.wake();
+
+      if (this.stance === 'peek') {
+        await this.unpeek();
+      }
+
+      if (this.perch || this.pos.y < this.floor - 10) {
+        this.perch = null;
+        this.perchFollowTarget = null;
+        this._trackedWinSnap = null;
+        if (reducedMotion.matches) {
+          this.pos.y = this.floor;
+          this.clampToScreen(this.pos);
+          this.setStance('stand');
+          this.place();
+        } else {
+          const hopVx = this.towardCenter() * 75;
+          this.fall({ vx: hopVx, vy: -85, flung: false });
+          // Wait until gravity brings her down (or cap wait at 1.4s)
+          for (let i = 0; i < 30 && this.stance === 'fall'; i++) {
+            await sleep(50);
+          }
+          if (this.perch && this.perch.id !== 'taskbar') {
+            // Landed on an intermediate window: finish descending to actual floor
+            const dest = this.clampToScreen({ x: this.pos.x, y: this.floor });
+            await this.jumpTo(dest, { stance: 'stand', perch: null });
+          }
+        }
+      } else {
+        this.setStance('stand');
+        this.place();
+      }
+      return { ok: true };
+    } catch {
+      this.fallToSafeGround();
+      return { ok: true, recovered: true };
+    }
+  }
+
+  // Walk or jump to a non-overlapping spot next to / above `rawBounds`, turn toward it,
+  // and perform `reaction` ('point' | 'curious' | 'alert').
+  async moveToElement(rawBounds, { reaction = 'point', label = '', elementId = null } = {}) {
+    try {
+      const rect = normalizeRect(rawBounds);
+      if (!rect || this.fullscreenPassive) return { ok: false, reason: !rect ? 'invalid_bounds' : 'fullscreen' };
+
+      if (this.stowed) await this.unstow();
+      if (this.dormant) await this.rouse();
+      this.wake();
+      this.autoFollowActiveWindow = false;
+      this.stopPointing({ clearTarget: false });
+      this.stopWalking();
+      this.stopClimbing();
+
+      const validReaction = ['point', 'curious', 'alert'].includes(String(reaction).toLowerCase())
+        ? String(reaction).toLowerCase()
+        : 'point';
+
+      const spot = computeElementStandSpot(rect, {
+        view: this.view,
+        scale: this.scale,
+        floor: this.floor,
+        currentX: this.pos.x,
+      });
+
+      this.targetElement = {
+        id: elementId,
+        bounds: rect,
+        reaction: validReaction,
+        label: String(label || '').slice(0, 42),
+        spot,
+        updatedAt: Date.now(),
+      };
+      this.onTargetChange?.(this.targetElement);
+
+      const onGroundNow = !this.perch && Math.abs(this.pos.y - this.floor) < 22;
+      const targetOnGround = Math.abs(spot.y - this.floor) < 22;
+      const horizDist = Math.abs(spot.x - this.pos.x);
+
+      if (onGroundNow && targetOnGround && horizDist <= 560) {
+        if (horizDist >= 10) {
+          await this.walkToAsync(spot.x, { speed: 255 });
+        }
+        this.facing = spot.face;
+        this.place();
+      } else {
+        await this.jumpTo({ x: spot.x, y: spot.y }, { face: spot.face, stance: 'stand', perch: null });
+      }
+
+      if (this.stowed || this.hidden) return { ok: false, reason: 'hidden' };
+
+      this.facing = spot.face;
+      this.place();
+
+      const aim = this.aimPoint(rect);
+      const dir = aim.x < this.pos.x ? -1 : 1;
+      const side = this.armToward(dir);
+      const reach = () => {
+        const sh = this.limb(side).shoulder;
+        return clamp(Math.atan2(sh.y - aim.y, Math.abs(aim.x - sh.x)) + 0.52, -0.6, 1.7);
+      };
+
+      const shortTag = label ? String(label).slice(0, 26) : (elementId || '');
+
+      if (validReaction === 'alert') {
+        this.setMode('alert');
+        this.voice.play('alert');
+        this.pointing = { rect, aim, dir, side, reach, label: shortTag, pointer: null };
+        this.onCue('lock');
+        this.base = this.restBase();
+        await this.perform('alarm', dir);
+      } else if (validReaction === 'curious') {
+        this.voice.play('tick');
+        this.pointing = { rect, aim, dir, side, reach, label: shortTag, pointer: null };
+        this.onCue('lock');
+        this.base = this.restBase();
+        await this.perform('curious', dir);
+      } else {
+        this.pointing = { rect, aim, dir, side, reach, label: shortTag, pointer: null };
+        this.base = this.restBase();
+        await this.perform('point', dir, { reach });
+        if (this.pointing && !this.pointing.pointer) this.onCue('lock');
+      }
+
+      return { ok: true, spot, reaction: validReaction };
+    } catch {
+      this.fallToSafeGround();
+      return { ok: false, reason: 'recovered_error' };
+    }
+  }
+
+  // ---------- OS Action Choreography (Move first, then animate tap / typing / scroll / confused) ----------
+
+  // Walks or jumps cleanly beside/above `rawBounds` without covering the clickable area.
+  async prepareForAction(rawBounds, { elementId = null, label = '' } = {}) {
+    try {
+      const rect = normalizeRect(rawBounds);
+      if (!rect || this.fullscreenPassive) return { ok: false };
+      if (this.dragging) return { ok: true, skippedMove: true };
+      if (this.stowed) await this.unstow();
+      if (this.dormant) await this.rouse();
+      this.wake();
+      this.autoFollowActiveWindow = false;
+      this.stopPointing({ clearTarget: false });
+      this.stopWalking();
+      this.stopClimbing();
+
+      const spot = computeElementStandSpot(rect, {
+        view: this.view,
+        scale: this.scale,
+        floor: this.floor,
+        currentX: this.pos.x,
+      });
+
+      this.targetElement = {
+        id: elementId,
+        bounds: rect,
+        reaction: 'action',
+        label: String(label || '').slice(0, 42),
+        spot,
+        updatedAt: Date.now(),
+      };
+      this.onTargetChange?.(this.targetElement);
+
+      const onGroundNow = !this.perch && Math.abs(this.pos.y - this.floor) < 22;
+      const targetOnGround = Math.abs(spot.y - this.floor) < 22;
+      const horizDist = Math.abs(spot.x - this.pos.x);
+
+      if (onGroundNow && targetOnGround && horizDist <= 560) {
+        if (horizDist >= 10) await this.walkToAsync(spot.x, { speed: 270 });
+      } else if (Math.hypot(spot.x - this.pos.x, spot.y - this.pos.y) >= 18) {
+        await this.jumpTo({ x: spot.x, y: spot.y }, { face: spot.face, stance: 'stand', perch: null });
+      }
+
+      this.facing = spot.face;
+      this.place();
+      return { ok: true, spot };
+    } catch {
+      this.fallToSafeGround();
+      return { ok: false };
+    }
+  }
+
+  fireActionLightning(info) {
+    if (!info || info.fired) return;
+    info.fired = true;
+    const { x, y, side, heavy } = info;
+    const handFn = () => this.limb(side).hand;
+    if (heavy) {
+      const at = handFn();
+      const surge = this.fx.surge?.(() => [handFn(), { x, y }], {
+        onHit: () => {
+          this.fx.ring?.(x, y, { size: 0.5 });
+          this.fx.lines?.(x, y, { inner: 36, life: 380 });
+          this.fx.burst?.(x, y, { count: 16, power: 0.55, spread: 28 });
+          this.fx.ripple?.(x, y, { color: '#ff1f4a', radius: 44, life: 420 });
+          this.voice?.play?.('star');
+        },
+      });
+      setTimeout(() => surge?.break(), 340);
+      this.fx.bolt?.(handFn, { x, y }, { life: 360, forks: 3, width: 3.8 });
+      this.fx.ring?.(at.x, at.y, { size: 0.36 });
+      this.flash?.([INK, RED]);
+      this.voice?.play?.('bolt');
+    } else {
+      this.fx.bolt?.(handFn, { x, y }, { life: 240, forks: 2, width: 3 });
+      this.fx.burst?.(x, y, { count: 8, power: 0.35, spread: 16 });
+      this.fx.ring?.(x, y, { size: 0.22 });
+      this.voice?.play?.('bolt');
+    }
+  }
+
+  async playActionTap(clickPoint = null) {
+    const pt = clickPoint || (this.targetElement?.bounds && {
+      x: this.targetElement.bounds.x + this.targetElement.bounds.w * 0.5,
+      y: this.targetElement.bounds.y + this.targetElement.bounds.h * 0.5,
+    });
+    const dir = pt ? (pt.x < this.pos.x ? -1 : 1) : this.towardCenter();
+    if (!pt || reducedMotion.matches) {
+      if (pt) {
+        this.faceToward(pt.x);
+        this.place();
+        this.fx.ripple?.(pt.x, pt.y, { color: '#ff1f4a', radius: 34 });
+      }
+      await this.perform('tap', dir, { force: true });
+      return;
+    }
+
+    this.faceToward(pt.x);
+    this.place();
+    const side = this.armToward(dir);
+    const handFn = () => this.limb(side).hand;
+    const reach = () => {
+      const sh = this.limb(side).shoulder;
+      return clamp(Math.atan2(sh.y - pt.y, Math.abs(pt.x - sh.x)) + 0.52, -0.35, 1.65);
+    };
+
+    // Charge red electricity in her hand, then force-override landing act so arm jabs out & unleashes star-style surge
+    this.fx.crackle?.(handFn, { life: 220, radius: 52 * this.scale + 12, count: 3 });
+    this.voice?.play?.('charge');
+    const info = { x: pt.x, y: pt.y, side, dir, heavy: true, noCutin: true, fired: false };
+    this.zapAt = info;
+    const fallbackTimer = setTimeout(() => this.fireActionLightning(info), 150);
+    await this.perform('zap', dir, { reach, force: true });
+    clearTimeout(fallbackTimer);
+    if (!info.fired) this.fireActionLightning(info);
+  }
+
+  async playActionTyping(targetPoint = null) {
+    const dir = targetPoint ? (targetPoint.x < this.pos.x ? -1 : 1) : this.towardCenter();
+    if (targetPoint) {
+      this.faceToward(targetPoint.x);
+      this.place();
+      if (!reducedMotion.matches) {
+        const side = this.armToward(dir);
+        const handFn = () => this.limb(side).hand;
+        this.fx.crackle?.(handFn, { life: 200, radius: 36 * this.scale + 8, count: 2 });
+        this.fx.bolt?.(handFn, { x: targetPoint.x, y: targetPoint.y }, { life: 260, forks: 2, width: 2.6 });
+        this.fx.ring?.(targetPoint.x, targetPoint.y, { size: 0.26 });
+        this.voice?.play?.('bolt', { soft: true });
+      } else {
+        this.fx.ripple?.(targetPoint.x, targetPoint.y, { color: '#3d6bff', radius: 24, life: 320 });
+      }
+    }
+    await this.perform('typing', dir, { force: true });
+  }
+
+  async playActionScroll(targetPoint = null) {
+    const dir = targetPoint ? (targetPoint.x < this.pos.x ? -1 : 1) : this.towardCenter();
+    if (targetPoint) {
+      this.faceToward(targetPoint.x);
+      this.place();
+      if (!reducedMotion.matches) {
+        const side = this.armToward(dir);
+        this.fx.bolt?.(() => this.limb(side).hand, { x: targetPoint.x, y: targetPoint.y }, { life: 220, forks: 2, width: 2.4 });
+        this.fx.burst?.(targetPoint.x, targetPoint.y, { count: 8, power: 0.35, spread: 16 });
+        this.voice?.play?.('bolt', { soft: true });
+      } else {
+        this.fx.ripple?.(targetPoint.x, targetPoint.y, { color: '#7b3dff', radius: 28, life: 300 });
+      }
+    }
+    await this.perform('tap', dir, { force: true });
+  }
+
+  async playActionFailed(reason = 'failed') {
+    const dir = this.towardCenter();
+    if (reason === 'blocked' || reason === 'killswitch') {
+      this.setMode('alert');
+      this.voice.play('alert');
+      await this.perform('alarm', dir);
+      this.setMode('idle');
+    } else {
+      await this.perform('confused', dir);
+    }
+  }
+
+  onKillSwitch() {
+    clearTimeout(this._activeFollowTimer);
+    this.autoFollowActiveWindow = false;
+    this.stopWalking();
+    this.stopClimbing();
+    this.stopPointing({ clearTarget: true });
+    this.endAct(false);
+    if (this.stance !== 'sit' && this.stance !== 'stand') {
+      this.fallToSafeGround();
+    }
+    this.setMode('idle');
+    this.voice.play('blip', { mood: 'alert' });
+    this.twitch();
   }
 
   // Can she point at this window so you'd see it: not maximized, its top not under other windows.
@@ -2191,11 +3038,10 @@ export class Capri {
     if (win) {
       const liveWin = this.perchWin(win.id);
       if (!liveWin || !this.canSit(liveWin) || this.covered(liveWin, this.pos.x)) {
-        this.walkState = null;
-        this.fall();
+        this.loseBalanceAndFall({ reason: 'ledge_lost_during_walk' });
         return;
       }
-      this.pos.y = this.seat(liveWin, this.pos.x - liveWin.x).y;
+      this.pos.y = this.ledgeStand(liveWin, this.pos.x - liveWin.x).y;
     } else {
       this.pos.y = this.floor;
     }
@@ -2348,15 +3194,25 @@ export class Capri {
   hangOnWall(wallSide, durationMs = rand(3500, 7500)) {
     this.stopWalking();
     this.stopClimbing();
+    this.stopPointing({ clearTarget: false });
+    this.slideState = null;
     this.endAct(false);
     const s = this.scale;
     const minX = 40 * s + 15;
     const maxX = this.view.w - (40 * s + 15);
+    const minY = SPRITE.feet.y * s + 10;
     const side = (wallSide === 'right' || wallSide === 1) ? 'right' : 'left';
-    this.pos.x = side === 'left' ? minX : maxX;
+    this.pos = {
+      x: side === 'left' ? minX : maxX,
+      y: clamp(this.pos.y, minY, this.floor),
+    };
+    this.vx = 0;
+    this.vy = 0;
+    this.tilt = 0;
     this.facing = side === 'left' ? 1 : -1;
     this.setStance('wall_hang', { wallSide: side, dir: side === 'left' ? -1 : 1 });
     this.wallHangUntil = performance.now() + durationMs;
+    this.place();
     this.voice.play('tick');
     this.fx.burst(this.pos.x, this.pos.y - 80 * s, { count: 4, power: 0.25, spread: 15 * s });
   }
@@ -2370,15 +3226,14 @@ export class Capri {
 
   wallHangAction() {
     if (this.busy || this.stance !== 'wall_hang') return;
-    const side = this.wallSide || (this.pos.x < this.view.w / 2 ? 'left' : 'right');
     const r = Math.random();
 
     if (r < 0.55) {
       // Wall leap into desktop!
       this.wallLeap();
-    } else if (r < 0.75 && this.pos.y < this.view.h * 0.35) {
-      // Near top of screen: peek in from the edge/top!
-      this.peek(pick([side, 'top']));
+    } else if (r < 0.72 && this.pos.y < this.view.h * 0.35) {
+      // Near top of screen: peek upside-down from the top edge!
+      this.peek('top');
     } else {
       // Slide down wall with sparks!
       this.wallSlide();
@@ -2527,6 +3382,7 @@ export class Capri {
           this.setStance('stand');
           this.p.glitch = 0.18;
           this.p.split = 2;
+          this.onDragState?.(true);
           this.onTeleport?.('start');
         }
         if (this.dragging) {
@@ -2563,6 +3419,7 @@ export class Capri {
       this.dragging = false;
       if (wasDragging) {
         tween(this.p, { glitch: 0, split: 0 }, 200, ease.out);
+        this.onDragState?.(false);
         this.onTeleport?.('end');
 
         // Compute throw velocity from recent pointer history
@@ -2607,6 +3464,8 @@ export class Capri {
         pointerHistory = [];
         if (wasDragging) {
           tween(this.p, { glitch: 0, split: 0 }, 200, ease.out);
+          this.onDragState?.(false);
+          this.onTeleport?.('end');
           this.drop(0, 0);
         }
       }
@@ -2624,6 +3483,18 @@ export class Capri {
     }
 
     const s = this.scale;
+    const minX = 40 * s + 15;
+    const maxX = this.view.w - (40 * s + 15);
+    if (this.pos.y < this.floor - 40) {
+      if (this.pos.x <= minX + 26) {
+        this.hangOnWall('left');
+        return;
+      }
+      if (this.pos.x >= maxX - 26) {
+        this.hangOnWall('right');
+        return;
+      }
+    }
     const hip = this.pos.y - (SPRITE.feet.y - SPRITE.hip) * s;
     for (const win of this.windows.wins) {
       if (!this.canSit(win) || Math.abs(hip - win.y) > 26) continue;

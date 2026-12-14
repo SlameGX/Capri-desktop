@@ -21,6 +21,9 @@ namespace Capri.Observer
         [DllImport("user32.dll", CharSet = CharSet.Auto, SetLastError = true)]
         public static extern int GetWindowText(IntPtr hWnd, StringBuilder lpString, int nMaxCount);
 
+        [DllImport("user32.dll", CharSet = CharSet.Auto, SetLastError = true)]
+        public static extern int GetWindowTextLength(IntPtr hWnd);
+
         [DllImport("user32.dll")]
         [return: MarshalAs(UnmanagedType.Bool)]
         public static extern bool IsWindow(IntPtr hWnd);
@@ -122,12 +125,160 @@ namespace Capri.Observer
         [DllImport("user32.dll", SetLastError = true)]
         public static extern IntPtr SendMessageTimeout(IntPtr hWnd, uint Msg, IntPtr wParam, IntPtr lParam, uint fuFlags, uint uTimeout, out IntPtr lpdwResult);
 
+        [DllImport("user32.dll")]
+        public static extern IntPtr MonitorFromWindow(IntPtr hwnd, uint dwFlags);
+
+        [DllImport("user32.dll", CharSet = CharSet.Auto)]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        public static extern bool GetMonitorInfo(IntPtr hMonitor, ref MONITORINFO lpmi);
+
+        [DllImport("user32.dll")]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        public static extern bool GetCursorPos(out POINT lpPoint);
+
+        [DllImport("user32.dll")]
+        public static extern short GetAsyncKeyState(int vKey);
+
+        [DllImport("user32.dll")]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        public static extern bool SetForegroundWindow(IntPtr hWnd);
+
+        [DllImport("user32.dll")]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        public static extern bool ShowWindow(IntPtr hWnd, int nCmdShow);
+
+        [DllImport("user32.dll")]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        public static extern bool BringWindowToTop(IntPtr hWnd);
+
+        [DllImport("user32.dll")]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        public static extern bool AttachThreadInput(uint idAttach, uint idAttachTo, bool fAttach);
+
+        [DllImport("user32.dll")]
+        public static extern void SwitchToThisWindow(IntPtr hWnd, bool fAltTab);
+
+        private const int SW_RESTORE = 9;
+
+        [DllImport("user32.dll", SetLastError = true)]
+        public static extern uint SendInput(uint nInputs, INPUT[] pInputs, int cbSize);
+
+        [DllImport("kernel32.dll", SetLastError = true)]
+        public static extern IntPtr OpenProcess(uint dwDesiredAccess, bool bInheritHandle, uint dwProcessId);
+
+        [DllImport("advapi32.dll", SetLastError = true)]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        public static extern bool OpenProcessToken(IntPtr ProcessHandle, uint DesiredAccess, out IntPtr TokenHandle);
+
+        [DllImport("advapi32.dll", SetLastError = true)]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        public static extern bool GetTokenInformation(IntPtr TokenHandle, int TokenInformationClass, out int TokenInformation, int TokenInformationLength, out int ReturnLength);
+
+        [DllImport("kernel32.dll", SetLastError = true)]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        public static extern bool CloseHandle(IntPtr hObject);
+
+        [StructLayout(LayoutKind.Sequential)]
+        public struct POINT { public int X; public int Y; }
+
+        [StructLayout(LayoutKind.Sequential)]
+        public struct INPUT
+        {
+            public uint type;
+            public INPUTUNION u;
+        }
+
+        [StructLayout(LayoutKind.Explicit)]
+        public struct INPUTUNION
+        {
+            [FieldOffset(0)] public MOUSEINPUT mi;
+            [FieldOffset(0)] public KEYBDINPUT ki;
+            [FieldOffset(0)] public HARDWAREINPUT hi;
+        }
+
+        [StructLayout(LayoutKind.Sequential)]
+        public struct MOUSEINPUT
+        {
+            public int dx;
+            public int dy;
+            public uint mouseData;
+            public uint dwFlags;
+            public uint time;
+            public IntPtr dwExtraInfo;
+        }
+
+        [StructLayout(LayoutKind.Sequential)]
+        public struct KEYBDINPUT
+        {
+            public ushort wVk;
+            public ushort wScan;
+            public uint dwFlags;
+            public uint time;
+            public IntPtr dwExtraInfo;
+        }
+
+        [StructLayout(LayoutKind.Sequential)]
+        public struct HARDWAREINPUT
+        {
+            public uint uMsg;
+            public ushort wParamL;
+            public ushort wParamH;
+        }
+
+        private const uint INPUT_MOUSE = 0;
+        private const uint INPUT_KEYBOARD = 1;
+        private const uint MOUSEEVENTF_MOVE = 0x0001;
+        private const uint MOUSEEVENTF_LEFTDOWN = 0x0002;
+        private const uint MOUSEEVENTF_LEFTUP = 0x0004;
+        private const uint MOUSEEVENTF_RIGHTDOWN = 0x0008;
+        private const uint MOUSEEVENTF_RIGHTUP = 0x0010;
+        private const uint MOUSEEVENTF_MIDDLEDOWN = 0x0020;
+        private const uint MOUSEEVENTF_MIDDLEUP = 0x0040;
+        private const uint MOUSEEVENTF_WHEEL = 0x0800;
+        private const uint MOUSEEVENTF_HWHEEL = 0x1000;
+        private const uint MOUSEEVENTF_VIRTUALDESK = 0x4000;
+        private const uint MOUSEEVENTF_ABSOLUTE = 0x8000;
+
+        private const uint KEYEVENTF_EXTENDEDKEY = 0x0001;
+        private const uint KEYEVENTF_KEYUP = 0x0002;
+        private const uint KEYEVENTF_UNICODE = 0x0004;
+
+        private const int SM_XVIRTUALSCREEN = 76;
+        private const int SM_YVIRTUALSCREEN = 77;
+        private const int SM_CXVIRTUALSCREEN = 78;
+        private const int SM_CYVIRTUALSCREEN = 79;
+
+        private const uint PROCESS_QUERY_LIMITED_INFORMATION = 0x1000;
+        private const uint TOKEN_QUERY = 0x0008;
+        private const int TokenElevation = 20;
+        private const int VK_ESCAPE = 0x1B;
+        private const int VK_RETURN = 0x0D;
+        private const int VK_BACK = 0x08;
+        private const int VK_CONTROL = 0x11;
+        private const int VK_SHIFT = 0x10;
+        private const int VK_MENU = 0x12;
+
+        [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Auto)]
+        public struct MONITORINFO
+        {
+            public int cbSize;
+            public RECT rcMonitor;
+            public RECT rcWork;
+            public uint dwFlags;
+        }
+
+        private const int GWL_STYLE = -16;
         private const int GWL_EXSTYLE = -20;
+        private const int WS_CAPTION = 0x00C00000;
         private const int WS_EX_TOOLWINDOW = 0x80;
         private const int WS_EX_NOACTIVATE = 0x08000000;
         private const int DWMWA_CLOAKED = 14;
+        private const uint MONITOR_DEFAULTTONEAREST = 0x00000002;
 
         private const uint EVENT_SYSTEM_FOREGROUND = 0x0003;
+        private const uint EVENT_SYSTEM_MOVESIZEEND = 0x000B;
+        private const uint EVENT_SYSTEM_MINIMIZESTART = 0x0016;
+        private const uint EVENT_SYSTEM_MINIMIZEEND = 0x0017;
         private const uint WINEVENT_OUTOFPROCESS = 0x0000;
         private const uint WINEVENT_SKIPOWNPROCESS = 0x0002;
         private const int DWMWA_EXTENDED_FRAME_BOUNDS = 9;
@@ -138,6 +289,8 @@ namespace Capri.Observer
         #endregion
 
         private static IntPtr _hook = IntPtr.Zero;
+        private static IntPtr _hookMove = IntPtr.Zero;
+        private static IntPtr _hookMin = IntPtr.Zero;
         private static WinEventDelegate _hookDelegate;
         private static uint _msgThreadId = 0;
         private static IntPtr _lastForegroundHwnd = IntPtr.Zero;
@@ -146,6 +299,8 @@ namespace Capri.Observer
         private static long _elementCounter = 0;
         private static long _selfHwnd = 0;
         private static int _parentPid = 0;
+        private static readonly Dictionary<string, AutomationElement> _elementCache = new Dictionary<string, AutomationElement>();
+        private static long _lastObservedHwnd = 0;
 
         public static void Main(string[] args)
         {
@@ -206,11 +361,10 @@ namespace Capri.Observer
         {
             _msgThreadId = GetCurrentThreadId();
             _hookDelegate = new WinEventDelegate(OnWinEvent);
-            _hook = SetWinEventHook(
-                EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_FOREGROUND,
-                IntPtr.Zero, _hookDelegate, 0, 0,
-                WINEVENT_OUTOFPROCESS | WINEVENT_SKIPOWNPROCESS
-            );
+            uint flags = WINEVENT_OUTOFPROCESS | WINEVENT_SKIPOWNPROCESS;
+            _hook = SetWinEventHook(EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_FOREGROUND, IntPtr.Zero, _hookDelegate, 0, 0, flags);
+            _hookMove = SetWinEventHook(EVENT_SYSTEM_MOVESIZEEND, EVENT_SYSTEM_MOVESIZEEND, IntPtr.Zero, _hookDelegate, 0, 0, flags);
+            _hookMin = SetWinEventHook(EVENT_SYSTEM_MINIMIZESTART, EVENT_SYSTEM_MINIMIZEEND, IntPtr.Zero, _hookDelegate, 0, 0, flags);
 
             MSG msg;
             while (GetMessage(out msg, IntPtr.Zero, 0, 0) > 0)
@@ -219,25 +373,39 @@ namespace Capri.Observer
                 DispatchMessage(ref msg);
             }
 
-            if (_hook != IntPtr.Zero)
-            {
-                UnhookWinEvent(_hook);
-                _hook = IntPtr.Zero;
-            }
+            if (_hook != IntPtr.Zero) { UnhookWinEvent(_hook); _hook = IntPtr.Zero; }
+            if (_hookMove != IntPtr.Zero) { UnhookWinEvent(_hookMove); _hookMove = IntPtr.Zero; }
+            if (_hookMin != IntPtr.Zero) { UnhookWinEvent(_hookMin); _hookMin = IntPtr.Zero; }
         }
 
         private static void OnWinEvent(IntPtr hWinEventHook, uint eventType, IntPtr hwnd,
             int idObject, int idChild, uint dwEventThread, uint dwmsEventTime)
         {
-            if (eventType == EVENT_SYSTEM_FOREGROUND && hwnd != IntPtr.Zero && hwnd != _lastForegroundHwnd)
+            try
             {
-                _lastForegroundHwnd = hwnd;
-                WindowInfo win = GetWindowInfo(hwnd);
-                if (win != null && !string.IsNullOrEmpty(win.Title))
+                if (hwnd == IntPtr.Zero || idObject != 0) return;
+                if (_selfHwnd != 0 && hwnd.ToInt64() == _selfHwnd) return;
+
+                if (eventType == EVENT_SYSTEM_FOREGROUND && hwnd != _lastForegroundHwnd)
                 {
-                    SendEvent("foreground_changed", win.ToJson());
+                    _lastForegroundHwnd = hwnd;
+                    WindowInfo win = GetWindowInfo(hwnd);
+                    if (win != null && !string.IsNullOrEmpty(win.Title))
+                    {
+                        SendEvent("foreground_changed", win.ToJson());
+                    }
+                }
+                else if (eventType == EVENT_SYSTEM_MOVESIZEEND || eventType == EVENT_SYSTEM_MINIMIZESTART || eventType == EVENT_SYSTEM_MINIMIZEEND)
+                {
+                    IntPtr fg = ResolveTargetHwnd(0);
+                    WindowInfo win = GetWindowInfo(fg != IntPtr.Zero ? fg : hwnd);
+                    if (win != null)
+                    {
+                        SendEvent("window_changed", win.ToJson());
+                    }
                 }
             }
+            catch { }
         }
 
         private static void ProcessCommand(string json)
@@ -287,6 +455,7 @@ namespace Capri.Observer
                 List<ElementData> elements = new List<ElementData>();
                 List<string> limitations = new List<string>();
                 _elementCounter = 0;
+                _elementCache.Clear();
 
                 int screenW = GetSystemMetrics(SM_CXSCREEN);
                 int screenH = GetSystemMetrics(SM_CYSCREEN);
@@ -314,7 +483,7 @@ namespace Capri.Observer
                     {
                         if (fg != IntPtr.Zero && IsWindow(fg))
                         {
-                            if (_selfHwnd != 0 && fg.ToInt64() == _selfHwnd)
+                            if ((_selfHwnd != 0 && fg.ToInt64() == _selfHwnd) || IsTaskbarOrShellChromeWindow(fg))
                             {
                                 targetHwnd = GetTopVisibleWindow();
                             }
@@ -514,6 +683,7 @@ namespace Capri.Observer
                 }
 
                 sw.Stop();
+                _lastObservedHwnd = win.Hwnd;
 
                 StringBuilder sb = new StringBuilder();
                 sb.Append("{\"activeWindow\":").Append(win.ToJson())
@@ -529,6 +699,14 @@ namespace Capri.Observer
                     sb.Append(elements[i].ToJson());
                 }
 
+                sb.Append("],\"openWindows\":[");
+                List<OpenWindowEntry> openWins = EnumerateOpenWindows(12, targetHwnd);
+                for (int i = 0; i < openWins.Count; i++)
+                {
+                    if (i > 0) sb.Append(',');
+                    sb.Append(openWins[i].ToJson());
+                }
+
                 sb.Append("],\"limitations\":[");
                 for (int i = 0; i < limitations.Count; i++)
                 {
@@ -538,6 +716,60 @@ namespace Capri.Observer
                 sb.Append("]}");
 
                 SendResponse(reqId, true, sb.ToString());
+                return;
+            }
+
+            if (cmd == "list_windows")
+            {
+                List<OpenWindowEntry> openWins = EnumerateOpenWindows(16, GetForegroundWindow());
+                StringBuilder sb = new StringBuilder();
+                sb.Append("{\"openWindows\":[");
+                for (int i = 0; i < openWins.Count; i++)
+                {
+                    if (i > 0) sb.Append(',');
+                    sb.Append(openWins[i].ToJson());
+                }
+                sb.Append("]}");
+                SendResponse(reqId, true, sb.ToString());
+                return;
+            }
+
+            if (cmd == "focus_window")
+            {
+                HandleFocusWindow(reqId, json);
+                return;
+            }
+
+            if (cmd == "poll_input")
+            {
+                POINT pt;
+                GetCursorPos(out pt);
+                bool esc = (GetAsyncKeyState(VK_ESCAPE) & 0x8000) != 0;
+                SendResponse(reqId, true, "{\"cursorX\":" + pt.X + ",\"cursorY\":" + pt.Y + ",\"escPressed\":" + (esc ? "true" : "false") + "}");
+                return;
+            }
+
+            if (cmd == "act_click")
+            {
+                HandleActClick(reqId, json);
+                return;
+            }
+
+            if (cmd == "act_type")
+            {
+                HandleActType(reqId, json);
+                return;
+            }
+
+            if (cmd == "act_hotkey")
+            {
+                HandleActHotkey(reqId, json);
+                return;
+            }
+
+            if (cmd == "act_scroll")
+            {
+                HandleActScroll(reqId, json);
                 return;
             }
 
@@ -685,6 +917,10 @@ namespace Capri.Observer
                 try { d.IsEnabled = el.Current.IsEnabled; } catch { d.IsEnabled = true; }
                 try { d.IsOffscreen = el.Current.IsOffscreen; } catch { d.IsOffscreen = false; }
                 try { d.HasKeyboardFocus = el.Current.HasKeyboardFocus; } catch { d.HasKeyboardFocus = false; }
+                try { d.IsPassword = el.Current.IsPassword; } catch { d.IsPassword = false; }
+
+                // Cache live AutomationElement reference for hybrid native action execution
+                _elementCache[d.Id] = el;
 
                 try
                 {
@@ -829,14 +1065,17 @@ namespace Capri.Observer
             win.IsVisible = IsWindowVisible(hwnd);
             win.IsMinimized = IsIconic(hwnd);
             win.IsMaximized = IsZoomed(hwnd);
+            win.IsElevated = CheckProcessElevated(pid, win.ProcessName);
 
-            RECT r;
+            RECT r = new RECT();
+            bool hasBounds = false;
             if (DwmGetWindowAttribute(hwnd, DWMWA_EXTENDED_FRAME_BOUNDS, out r, Marshal.SizeOf(typeof(RECT))) == 0)
             {
                 win.X = r.Left;
                 win.Y = r.Top;
                 win.Width = r.Right - r.Left;
                 win.Height = r.Bottom - r.Top;
+                hasBounds = true;
             }
             else if (GetWindowRect(hwnd, out r))
             {
@@ -844,9 +1083,734 @@ namespace Capri.Observer
                 win.Y = r.Top;
                 win.Width = r.Right - r.Left;
                 win.Height = r.Bottom - r.Top;
+                hasBounds = true;
             }
 
+            win.IsFullscreen = hasBounds && IsWindowFullscreen(hwnd, r, win.IsVisible, win.IsMinimized, win.IsMaximized);
+
             return win;
+        }
+
+        private static bool CheckProcessElevated(uint pid, string processName)
+        {
+            if (pid == 0) return false;
+            try
+            {
+                string pn = (processName ?? "").ToLowerInvariant();
+                if (pn == "consent" || pn == "credentialuibroker" || pn == "taskmgr" || pn == "regedit" || pn == "mmc")
+                {
+                    return true;
+                }
+                IntPtr hProc = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid);
+                if (hProc == IntPtr.Zero)
+                {
+                    int err = Marshal.GetLastWin32Error();
+                    // ERROR_ACCESS_DENIED (5) for an existing process usually means elevated / PPL protected process
+                    return err == 5;
+                }
+                try
+                {
+                    IntPtr hToken = IntPtr.Zero;
+                    if (!OpenProcessToken(hProc, TOKEN_QUERY, out hToken))
+                    {
+                        int err = Marshal.GetLastWin32Error();
+                        return err == 5;
+                    }
+                    try
+                    {
+                        int elevated = 0;
+                        int retLen = 0;
+                        if (GetTokenInformation(hToken, TokenElevation, out elevated, 4, out retLen))
+                        {
+                            return elevated != 0;
+                        }
+                    }
+                    finally
+                    {
+                        CloseHandle(hToken);
+                    }
+                }
+                finally
+                {
+                    CloseHandle(hProc);
+                }
+            }
+            catch { }
+            return false;
+        }
+
+        #region Hybrid OS & UIA Action Execution
+
+        private static bool IsEscapeDown()
+        {
+            return (GetAsyncKeyState(VK_ESCAPE) & 0x8000) != 0;
+        }
+
+        private static void MovePointerAbsolute(int physX, int physY)
+        {
+            int vx = GetSystemMetrics(SM_XVIRTUALSCREEN);
+            int vy = GetSystemMetrics(SM_YVIRTUALSCREEN);
+            int vw = GetSystemMetrics(SM_CXVIRTUALSCREEN);
+            int vh = GetSystemMetrics(SM_CYVIRTUALSCREEN);
+            if (vw <= 1) vw = 1920;
+            if (vh <= 1) vh = 1080;
+
+            double normX = ((double)(physX - vx) * 65535.0) / (double)(vw - 1);
+            double normY = ((double)(physY - vy) * 65535.0) / (double)(vh - 1);
+            int ax = (int)Math.Round(Math.Max(0, Math.Min(65535, normX)));
+            int ay = (int)Math.Round(Math.Max(0, Math.Min(65535, normY)));
+
+            INPUT[] inp = new INPUT[1];
+            inp[0].type = INPUT_MOUSE;
+            inp[0].u.mi.dx = ax;
+            inp[0].u.mi.dy = ay;
+            inp[0].u.mi.dwFlags = MOUSEEVENTF_MOVE | MOUSEEVENTF_ABSOLUTE | MOUSEEVENTF_VIRTUALDESK;
+            SendInput(1, inp, Marshal.SizeOf(typeof(INPUT)));
+        }
+
+        private static void SendMouseClickAt(int physX, int physY, string button, bool doubleClick)
+        {
+            MovePointerAbsolute(physX, physY);
+            Thread.Sleep(25);
+
+            uint downFlag = MOUSEEVENTF_LEFTDOWN;
+            uint upFlag = MOUSEEVENTF_LEFTUP;
+            if (button == "right") { downFlag = MOUSEEVENTF_RIGHTDOWN; upFlag = MOUSEEVENTF_RIGHTUP; }
+            else if (button == "middle") { downFlag = MOUSEEVENTF_MIDDLEDOWN; upFlag = MOUSEEVENTF_MIDDLEUP; }
+
+            int clicks = doubleClick ? 2 : 1;
+            for (int c = 0; c < clicks; c++)
+            {
+                if (IsEscapeDown()) return;
+                INPUT[] inp = new INPUT[2];
+                inp[0].type = INPUT_MOUSE;
+                inp[0].u.mi.dwFlags = downFlag;
+                inp[1].type = INPUT_MOUSE;
+                inp[1].u.mi.dwFlags = upFlag;
+                SendInput(2, inp, Marshal.SizeOf(typeof(INPUT)));
+                if (c + 1 < clicks) Thread.Sleep(55);
+            }
+        }
+
+        private static void SendVirtualKey(ushort vk, bool keyUp, bool extended)
+        {
+            INPUT[] inp = new INPUT[1];
+            inp[0].type = INPUT_KEYBOARD;
+            inp[0].u.ki.wVk = vk;
+            inp[0].u.ki.dwFlags = (keyUp ? KEYEVENTF_KEYUP : 0u) | (extended ? KEYEVENTF_EXTENDEDKEY : 0u);
+            SendInput(1, inp, Marshal.SizeOf(typeof(INPUT)));
+        }
+
+        private static void SendUnicodeText(string text, out bool abortedByEsc)
+        {
+            abortedByEsc = false;
+            if (string.IsNullOrEmpty(text)) return;
+
+            for (int i = 0; i < text.Length; i++)
+            {
+                if ((i % 4 == 0) && IsEscapeDown())
+                {
+                    abortedByEsc = true;
+                    return;
+                }
+                char ch = text[i];
+                if (ch == '\r') continue;
+                if (ch == '\n')
+                {
+                    SendVirtualKey((ushort)VK_RETURN, false, false);
+                    SendVirtualKey((ushort)VK_RETURN, true, false);
+                    Thread.Sleep(8);
+                    continue;
+                }
+                INPUT[] inp = new INPUT[2];
+                inp[0].type = INPUT_KEYBOARD;
+                inp[0].u.ki.wVk = 0;
+                inp[0].u.ki.wScan = (ushort)ch;
+                inp[0].u.ki.dwFlags = KEYEVENTF_UNICODE;
+
+                inp[1].type = INPUT_KEYBOARD;
+                inp[1].u.ki.wVk = 0;
+                inp[1].u.ki.wScan = (ushort)ch;
+                inp[1].u.ki.dwFlags = KEYEVENTF_UNICODE | KEYEVENTF_KEYUP;
+
+                SendInput(2, inp, Marshal.SizeOf(typeof(INPUT)));
+                Thread.Sleep(6);
+            }
+        }
+
+        private static ushort MapKeyNameToVk(string key, out bool extended)
+        {
+            extended = false;
+            string k = (key ?? "").Trim().ToLowerInvariant();
+            if (k == "ctrl" || k == "control") return (ushort)VK_CONTROL;
+            if (k == "shift") return (ushort)VK_SHIFT;
+            if (k == "alt") return (ushort)VK_MENU;
+            if (k == "tab") return 0x09;
+            if (k == "enter" || k == "return") return 0x0D;
+            if (k == "esc" || k == "escape") return 0x1B;
+            if (k == "space") return 0x20;
+            if (k == "backspace" || k == "back") return 0x08;
+            if (k == "delete" || k == "del") { extended = true; return 0x2E; }
+            if (k == "home") { extended = true; return 0x24; }
+            if (k == "end") { extended = true; return 0x23; }
+            if (k == "pageup" || k == "pgup") { extended = true; return 0x21; }
+            if (k == "pagedown" || k == "pgdn") { extended = true; return 0x22; }
+            if (k == "left") { extended = true; return 0x25; }
+            if (k == "up") { extended = true; return 0x26; }
+            if (k == "right") { extended = true; return 0x27; }
+            if (k == "down") { extended = true; return 0x28; }
+            if (k.Length == 1)
+            {
+                char c = char.ToUpperInvariant(k[0]);
+                if ((c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9')) return (ushort)c;
+            }
+            if (k.StartsWith("f") && k.Length <= 3)
+            {
+                int fn;
+                if (int.TryParse(k.Substring(1), out fn) && fn >= 1 && fn <= 12)
+                {
+                    return (ushort)(0x70 + (fn - 1));
+                }
+            }
+            return 0;
+        }
+
+        private static void HandleActClick(int reqId, string json)
+        {
+            if (IsEscapeDown())
+            {
+                SendResponse(reqId, false, "{\"error\":\"aborted_by_escape\",\"aborted\":true}");
+                return;
+            }
+            string rawId = ExtractString(json, "rawId", "");
+            int x = ExtractInt(json, "x", int.MinValue);
+            int y = ExtractInt(json, "y", int.MinValue);
+            string button = ExtractString(json, "button", "left").ToLowerInvariant();
+            bool dbl = ExtractBool(json, "double", false);
+            bool preferNative = ExtractBool(json, "preferNative", true);
+            long targetHwnd = ExtractLong(json, "hwnd", 0);
+
+            AutomationElement cachedEl = null;
+            if (!string.IsNullOrEmpty(rawId)) _elementCache.TryGetValue(rawId, out cachedEl);
+
+            if (cachedEl != null)
+            {
+                try
+                {
+                    if (cachedEl.Current.IsPassword)
+                    {
+                        SendResponse(reqId, false, "{\"error\":\"blocked_password_field\"}");
+                        return;
+                    }
+                    // Refresh live center coordinates from element if alive
+                    System.Windows.Rect br = cachedEl.Current.BoundingRectangle;
+                    if (!br.IsEmpty && br.Width > 0 && br.Height > 0)
+                    {
+                        x = (int)Math.Round(br.X + br.Width * 0.5);
+                        y = (int)Math.Round(br.Y + br.Height * 0.5);
+                    }
+                }
+                catch { cachedEl = null; }
+            }
+
+            // 1. Native UIA priority for simple left-click when supported
+            if (preferNative && cachedEl != null && button == "left" && !dbl)
+            {
+                try
+                {
+                    if (!cachedEl.Current.IsOffscreen && cachedEl.Current.IsEnabled)
+                    {
+                        object pat;
+                        if (cachedEl.TryGetCurrentPattern(InvokePattern.Pattern, out pat))
+                        {
+                            ((InvokePattern)pat).Invoke();
+                            SendResponse(reqId, true, "{\"ok\":true,\"method\":\"uia-native\",\"pattern\":\"Invoke\",\"x\":" + x + ",\"y\":" + y + "}");
+                            return;
+                        }
+                        if (cachedEl.TryGetCurrentPattern(SelectionItemPattern.Pattern, out pat))
+                        {
+                            ((SelectionItemPattern)pat).Select();
+                            SendResponse(reqId, true, "{\"ok\":true,\"method\":\"uia-native\",\"pattern\":\"SelectionItem\",\"x\":" + x + ",\"y\":" + y + "}");
+                            return;
+                        }
+                        if (cachedEl.TryGetCurrentPattern(TogglePattern.Pattern, out pat))
+                        {
+                            ((TogglePattern)pat).Toggle();
+                            SendResponse(reqId, true, "{\"ok\":true,\"method\":\"uia-native\",\"pattern\":\"Toggle\",\"x\":" + x + ",\"y\":" + y + "}");
+                            return;
+                        }
+                        if (cachedEl.TryGetCurrentPattern(ExpandCollapsePattern.Pattern, out pat))
+                        {
+                            ExpandCollapsePattern ecp = (ExpandCollapsePattern)pat;
+                            if (ecp.Current.ExpandCollapseState == ExpandCollapseState.Collapsed) ecp.Expand();
+                            else ecp.Collapse();
+                            SendResponse(reqId, true, "{\"ok\":true,\"method\":\"uia-native\",\"pattern\":\"ExpandCollapse\",\"x\":" + x + ",\"y\":" + y + "}");
+                            return;
+                        }
+                    }
+                }
+                catch { /* Fall through to coordinate SendInput */ }
+            }
+
+            if (x == int.MinValue || y == int.MinValue)
+            {
+                SendResponse(reqId, false, "{\"error\":\"missing_target_coordinates\"}");
+                return;
+            }
+
+            if (targetHwnd != 0 && IsWindow(new IntPtr(targetHwnd)))
+            {
+                try { ForceFocusWindow(new IntPtr(targetHwnd)); } catch { }
+            }
+
+            SendMouseClickAt(x, y, button, dbl);
+            SendResponse(reqId, true, "{\"ok\":true,\"method\":\"os-sendinput\",\"x\":" + x + ",\"y\":" + y + "}");
+        }
+
+        private static void HandleActType(int reqId, string json)
+        {
+            if (IsEscapeDown())
+            {
+                SendResponse(reqId, false, "{\"error\":\"aborted_by_escape\",\"aborted\":true}");
+                return;
+            }
+            string rawId = ExtractString(json, "rawId", "");
+            int x = ExtractInt(json, "x", int.MinValue);
+            int y = ExtractInt(json, "y", int.MinValue);
+            string textB64 = ExtractString(json, "textB64", "");
+            string text = "";
+            if (!string.IsNullOrEmpty(textB64))
+            {
+                try { text = Encoding.UTF8.GetString(Convert.FromBase64String(textB64)); } catch { text = ""; }
+            }
+            else
+            {
+                text = ExtractString(json, "text", "");
+            }
+            bool clearFirst = ExtractBool(json, "clearFirst", false);
+            bool pressEnter = ExtractBool(json, "pressEnter", false);
+            bool usePaste = ExtractBool(json, "usePaste", false);
+            long targetHwnd = ExtractLong(json, "hwnd", 0);
+
+            AutomationElement cachedEl = null;
+            if (!string.IsNullOrEmpty(rawId)) _elementCache.TryGetValue(rawId, out cachedEl);
+
+            if (cachedEl != null)
+            {
+                try
+                {
+                    if (cachedEl.Current.IsPassword)
+                    {
+                        SendResponse(reqId, false, "{\"error\":\"blocked_password_field\"}");
+                        return;
+                    }
+                    System.Windows.Rect br = cachedEl.Current.BoundingRectangle;
+                    if (!br.IsEmpty && br.Width > 0 && br.Height > 0)
+                    {
+                        x = (int)Math.Round(br.X + br.Width * 0.5);
+                        y = (int)Math.Round(br.Y + br.Height * 0.5);
+                    }
+                }
+                catch { cachedEl = null; }
+            }
+
+            if (targetHwnd != 0 && IsWindow(new IntPtr(targetHwnd)))
+            {
+                try { ForceFocusWindow(new IntPtr(targetHwnd)); } catch { }
+            }
+
+            // Focus target: try UIA SetFocus first, then coordinate click to ensure web/electron inputs receive caret
+            bool focusedNative = false;
+            if (cachedEl != null)
+            {
+                try { cachedEl.SetFocus(); focusedNative = true; Thread.Sleep(30); } catch { }
+            }
+            if (x != int.MinValue && y != int.MinValue)
+            {
+                SendMouseClickAt(x, y, "left", false);
+                Thread.Sleep(35);
+            }
+            else if (!focusedNative)
+            {
+                SendResponse(reqId, false, "{\"error\":\"cannot_focus_element\"}");
+                return;
+            }
+
+            if (clearFirst)
+            {
+                SendVirtualKey((ushort)VK_CONTROL, false, false);
+                SendVirtualKey((ushort)'A', false, false);
+                SendVirtualKey((ushort)'A', true, false);
+                SendVirtualKey((ushort)VK_CONTROL, true, false);
+                Thread.Sleep(20);
+                SendVirtualKey((ushort)VK_BACK, false, false);
+                SendVirtualKey((ushort)VK_BACK, true, false);
+                Thread.Sleep(25);
+            }
+
+            string method = "os-unicode-sendinput";
+            if (usePaste)
+            {
+                // Clipboard already populated safely by Node/Electron main process
+                SendVirtualKey((ushort)VK_CONTROL, false, false);
+                SendVirtualKey((ushort)'V', false, false);
+                SendVirtualKey((ushort)'V', true, false);
+                SendVirtualKey((ushort)VK_CONTROL, true, false);
+                Thread.Sleep(35);
+                method = "clipboard-paste";
+            }
+            else
+            {
+                bool aborted;
+                SendUnicodeText(text, out aborted);
+                if (aborted)
+                {
+                    SendResponse(reqId, false, "{\"error\":\"aborted_by_escape\",\"aborted\":true}");
+                    return;
+                }
+            }
+
+            if (pressEnter && !IsEscapeDown())
+            {
+                Thread.Sleep(25);
+                SendVirtualKey((ushort)VK_RETURN, false, false);
+                SendVirtualKey((ushort)VK_RETURN, true, false);
+            }
+
+            SendResponse(reqId, true, "{\"ok\":true,\"method\":\"" + method + "\",\"x\":" + x + ",\"y\":" + y + ",\"length\":" + text.Length + "}");
+        }
+
+        private static void HandleActHotkey(int reqId, string json)
+        {
+            if (IsEscapeDown())
+            {
+                SendResponse(reqId, false, "{\"error\":\"aborted_by_escape\",\"aborted\":true}");
+                return;
+            }
+            string combo = ExtractString(json, "keys", "").Trim().ToLowerInvariant();
+            if (string.IsNullOrEmpty(combo))
+            {
+                SendResponse(reqId, false, "{\"error\":\"empty_hotkey\"}");
+                return;
+            }
+
+            string[] parts = combo.Split(new char[] { '+' }, StringSplitOptions.RemoveEmptyEntries);
+            List<ushort> mods = new List<ushort>();
+            List<bool> modExt = new List<bool>();
+            ushort mainVk = 0;
+            bool mainExt = false;
+
+            bool hasAlt = false, hasCtrl = false, hasWin = false, hasF4 = false, hasDel = false, hasEsc = false;
+            for (int i = 0; i < parts.Length; i++)
+            {
+                string p = parts[i].Trim();
+                if (p == "win" || p == "meta" || p == "super" || p == "cmd" || p == "lwin" || p == "rwin") hasWin = true;
+                if (p == "alt") hasAlt = true;
+                if (p == "ctrl" || p == "control") hasCtrl = true;
+                if (p == "f4") hasF4 = true;
+                if (p == "del" || p == "delete") hasDel = true;
+                if (p == "esc" || p == "escape") hasEsc = true;
+
+                bool ext;
+                ushort vk = MapKeyNameToVk(p, out ext);
+                if (vk == 0)
+                {
+                    SendResponse(reqId, false, "{\"error\":\"unsupported_key:" + EscapeJson(p) + "\"}");
+                    return;
+                }
+                if (vk == VK_CONTROL || vk == VK_SHIFT || vk == VK_MENU)
+                {
+                    mods.Add(vk);
+                    modExt.Add(ext);
+                }
+                else
+                {
+                    mainVk = vk;
+                    mainExt = ext;
+                }
+            }
+
+            // Defense-in-depth hard blocklist in native layer
+            if (hasWin || (hasAlt && hasF4) || (hasCtrl && hasAlt && hasDel) || (hasCtrl && hasEsc))
+            {
+                SendResponse(reqId, false, "{\"error\":\"blocked_system_hotkey\"}");
+                return;
+            }
+
+            for (int i = 0; i < mods.Count; i++) SendVirtualKey(mods[i], false, modExt[i]);
+            if (mainVk != 0)
+            {
+                Thread.Sleep(15);
+                SendVirtualKey(mainVk, false, mainExt);
+                Thread.Sleep(15);
+                SendVirtualKey(mainVk, true, mainExt);
+            }
+            for (int i = mods.Count - 1; i >= 0; i--) SendVirtualKey(mods[i], true, modExt[i]);
+
+            SendResponse(reqId, true, "{\"ok\":true,\"method\":\"os-sendinput\",\"keys\":\"" + EscapeJson(combo) + "\"}");
+        }
+
+        private static void HandleActScroll(int reqId, string json)
+        {
+            if (IsEscapeDown())
+            {
+                SendResponse(reqId, false, "{\"error\":\"aborted_by_escape\",\"aborted\":true}");
+                return;
+            }
+            int x = ExtractInt(json, "x", int.MinValue);
+            int y = ExtractInt(json, "y", int.MinValue);
+            string direction = ExtractString(json, "direction", "down").ToLowerInvariant();
+            int amount = ExtractInt(json, "amount", 3);
+            if (amount < 1) amount = 1;
+            if (amount > 20) amount = 20;
+
+            if (x != int.MinValue && y != int.MinValue)
+            {
+                MovePointerAbsolute(x, y);
+                Thread.Sleep(20);
+            }
+
+            uint flag = (direction == "left" || direction == "right") ? MOUSEEVENTF_HWHEEL : MOUSEEVENTF_WHEEL;
+            int sign = (direction == "up" || direction == "right") ? 1 : -1;
+            int delta = sign * 120 * amount;
+
+            INPUT[] inp = new INPUT[1];
+            inp[0].type = INPUT_MOUSE;
+            inp[0].u.mi.mouseData = unchecked((uint)delta);
+            inp[0].u.mi.dwFlags = flag;
+            SendInput(1, inp, Marshal.SizeOf(typeof(INPUT)));
+
+            SendResponse(reqId, true, "{\"ok\":true,\"method\":\"os-sendinput\",\"direction\":\"" + EscapeJson(direction) + "\",\"amount\":" + amount + ",\"x\":" + x + ",\"y\":" + y + "}");
+        }
+
+        #endregion
+
+        private static bool IsWindowFullscreen(IntPtr hwnd, RECT winRect, bool isVisible, bool isMinimized, bool isMaximized)
+        {
+            try
+            {
+                if (hwnd == IntPtr.Zero || !isVisible || isMinimized || IsDesktopWindow(hwnd)) return false;
+                StringBuilder cls = new StringBuilder(64);
+                GetClassName(hwnd, cls, 64);
+                string c = cls.ToString();
+                if (c == "Shell_TrayWnd" || c == "Shell_SecondaryTrayWnd") return false;
+
+                IntPtr hMon = MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST);
+                if (hMon == IntPtr.Zero) return false;
+                MONITORINFO mi = new MONITORINFO();
+                mi.cbSize = Marshal.SizeOf(typeof(MONITORINFO));
+                if (!GetMonitorInfo(hMon, ref mi)) return false;
+
+                RECT rawRect;
+                if (!GetWindowRect(hwnd, out rawRect)) rawRect = winRect;
+
+                bool covers = (winRect.Left <= mi.rcMonitor.Left + 2 && winRect.Top <= mi.rcMonitor.Top + 2 &&
+                               winRect.Right >= mi.rcMonitor.Right - 2 && winRect.Bottom >= mi.rcMonitor.Bottom - 2)
+                           || (rawRect.Left <= mi.rcMonitor.Left + 2 && rawRect.Top <= mi.rcMonitor.Top + 2 &&
+                               rawRect.Right >= mi.rcMonitor.Right - 2 && rawRect.Bottom >= mi.rcMonitor.Bottom - 2);
+                if (!covers) return false;
+
+                bool workDiffers = Math.Abs(mi.rcWork.Bottom - mi.rcMonitor.Bottom) > 4 ||
+                                   Math.Abs(mi.rcWork.Top - mi.rcMonitor.Top) > 4 ||
+                                   Math.Abs(mi.rcWork.Left - mi.rcMonitor.Left) > 4 ||
+                                   Math.Abs(mi.rcWork.Right - mi.rcMonitor.Right) > 4;
+                int style = GetWindowLong(hwnd, GWL_STYLE);
+                bool hasCaption = (style & WS_CAPTION) == WS_CAPTION;
+                return workDiffers || !hasCaption || !isMaximized;
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
+        private static bool IsTaskbarOrShellChromeWindow(IntPtr hwnd)
+        {
+            if (hwnd == IntPtr.Zero) return false;
+            try
+            {
+                StringBuilder cls = new StringBuilder(64);
+                GetClassName(hwnd, cls, 64);
+                string c = cls.ToString();
+                return c == "Shell_TrayWnd"
+                    || c == "Shell_SecondaryTrayWnd"
+                    || c == "NotifyIconOverflowWindow"
+                    || c == "TopLevelWindowForOverflowXamlIsland"
+                    || c == "TaskListThumbnailWnd"
+                    || c == "ForegroundStaging";
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
+        private class OpenWindowEntry
+        {
+            public long WindowId;
+            public string ProcessName;
+            public string Title;
+            public bool IsMinimized;
+            public bool IsActive;
+
+            public string ToJson()
+            {
+                return "{\"windowId\":" + WindowId
+                    + ",\"processName\":\"" + EscapeJson(ProcessName ?? "") + "\""
+                    + ",\"title\":\"" + EscapeJson(Title ?? "") + "\""
+                    + ",\"isMinimized\":" + (IsMinimized ? "true" : "false")
+                    + ",\"isActive\":" + (IsActive ? "true" : "false") + "}";
+            }
+        }
+
+        private static List<OpenWindowEntry> EnumerateOpenWindows(int maxCount, IntPtr activeHwnd)
+        {
+            List<OpenWindowEntry> list = new List<OpenWindowEntry>();
+            EnumWindows(delegate(IntPtr hwnd, IntPtr l)
+            {
+                if (list.Count >= maxCount) return false;
+                if (_selfHwnd != 0 && hwnd.ToInt64() == _selfHwnd) return true;
+                if (!IsWindowVisible(hwnd)) return true;
+
+                int ex = GetWindowLong(hwnd, GWL_EXSTYLE);
+                if ((ex & WS_EX_TOOLWINDOW) != 0 || (ex & WS_EX_NOACTIVATE) != 0) return true;
+
+                int cloaked;
+                if (DwmGetWindowAttribute(hwnd, DWMWA_CLOAKED, out cloaked, 4) == 0 && cloaked != 0) return true;
+
+                if (IsTaskbarOrShellChromeWindow(hwnd) || IsDesktopWindow(hwnd)) return true;
+
+                uint pid;
+                GetWindowThreadProcessId(hwnd, out pid);
+                if (_parentPid != 0 && pid == _parentPid) return true;
+
+                int tLen = GetWindowTextLength(hwnd);
+                if (tLen <= 0) return true;
+                StringBuilder titleSb = new StringBuilder(Math.Min(tLen + 1, 256));
+                GetWindowText(hwnd, titleSb, titleSb.Capacity);
+                string title = titleSb.ToString().Trim();
+                if (string.IsNullOrEmpty(title)) return true;
+
+                bool minimized = IsIconic(hwnd);
+                if (!minimized)
+                {
+                    RECT r;
+                    if (DwmGetWindowAttribute(hwnd, DWMWA_EXTENDED_FRAME_BOUNDS, out r, Marshal.SizeOf(typeof(RECT))) != 0)
+                    {
+                        if (!GetWindowRect(hwnd, out r)) return true;
+                    }
+                    if (r.Right - r.Left < 180 || r.Bottom - r.Top < 100) return true;
+                }
+
+                string procName = "";
+                try { using (Process p = Process.GetProcessById((int)pid)) procName = p.ProcessName; } catch { }
+
+                list.Add(new OpenWindowEntry
+                {
+                    WindowId = hwnd.ToInt64(),
+                    ProcessName = procName,
+                    Title = title.Length > 120 ? title.Substring(0, 117) + "..." : title,
+                    IsMinimized = minimized,
+                    IsActive = activeHwnd != IntPtr.Zero && hwnd == activeHwnd,
+                });
+                return true;
+            }, IntPtr.Zero);
+
+            return list;
+        }
+
+        private static bool ForceFocusWindow(IntPtr hwnd)
+        {
+            if (hwnd == IntPtr.Zero || !IsWindow(hwnd)) return false;
+            try
+            {
+                if (IsIconic(hwnd))
+                {
+                    ShowWindow(hwnd, SW_RESTORE);
+                    Thread.Sleep(40);
+                }
+
+                IntPtr fg = GetForegroundWindow();
+                uint tmpPid1 = 0;
+                uint tmpPid2 = 0;
+                uint fgTid = fg != IntPtr.Zero ? GetWindowThreadProcessId(fg, out tmpPid1) : 0;
+                uint curTid = GetCurrentThreadId();
+                uint targetTid = GetWindowThreadProcessId(hwnd, out tmpPid2);
+
+                bool attachedFg = false;
+                bool attachedTarget = false;
+                try
+                {
+                    if (fgTid != 0 && fgTid != curTid) attachedFg = AttachThreadInput(curTid, fgTid, true);
+                    if (targetTid != 0 && targetTid != curTid) attachedTarget = AttachThreadInput(curTid, targetTid, true);
+
+                    BringWindowToTop(hwnd);
+                    SetForegroundWindow(hwnd);
+                }
+                finally
+                {
+                    if (attachedTarget) AttachThreadInput(curTid, targetTid, false);
+                    if (attachedFg) AttachThreadInput(curTid, fgTid, false);
+                }
+
+                if (GetForegroundWindow() != hwnd)
+                {
+                    SwitchToThisWindow(hwnd, true);
+                }
+                Thread.Sleep(60);
+                return GetForegroundWindow() == hwnd || !IsIconic(hwnd);
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
+        private static void HandleFocusWindow(int reqId, string json)
+        {
+            long targetHwndVal = ExtractLong(json, "targetHwnd", 0);
+            string query = ExtractString(json, "query", "").Trim();
+            IntPtr matched = IntPtr.Zero;
+
+            if (targetHwndVal != 0)
+            {
+                IntPtr h = new IntPtr(targetHwndVal);
+                if (IsWindow(h) && !IsTaskbarOrShellChromeWindow(h)) matched = h;
+            }
+
+            if (matched == IntPtr.Zero && !string.IsNullOrEmpty(query))
+            {
+                string qLower = query.ToLowerInvariant();
+                List<OpenWindowEntry> wins = EnumerateOpenWindows(24, GetForegroundWindow());
+                int bestScore = -1;
+                for (int i = 0; i < wins.Count; i++)
+                {
+                    OpenWindowEntry w = wins[i];
+                    string proc = (w.ProcessName ?? "").ToLowerInvariant();
+                    string title = (w.Title ?? "").ToLowerInvariant();
+                    int score = 0;
+                    if (proc == qLower) score += 100;
+                    else if (proc.Contains(qLower) || qLower.Contains(proc) && proc.Length >= 3) score += 65;
+                    if (title.Contains(qLower)) score += 85;
+                    if (score > 0 && !w.IsMinimized) score += 10;
+                    if (score > bestScore && score > 0)
+                    {
+                        bestScore = score;
+                        matched = new IntPtr(w.WindowId);
+                    }
+                }
+            }
+
+            if (matched == IntPtr.Zero)
+            {
+                SendResponse(reqId, true, "{\"focused\":false,\"reason\":\"window_not_found\"}");
+                return;
+            }
+
+            bool ok = ForceFocusWindow(matched);
+            WindowInfo info = GetWindowInfo(matched);
+            string winJson = info != null ? info.ToJson() : "null";
+            SendResponse(reqId, true, "{\"focused\":" + (ok ? "true" : "false") + ",\"activeWindow\":" + winJson + "}");
         }
 
         private static IntPtr ResolveTargetHwnd(long requested)
@@ -860,7 +1824,7 @@ namespace Capri.Observer
             IntPtr fg = GetForegroundWindow();
             if (fg != IntPtr.Zero && IsWindow(fg))
             {
-                if (_selfHwnd != 0 && fg.ToInt64() == _selfHwnd)
+                if ((_selfHwnd != 0 && fg.ToInt64() == _selfHwnd) || IsTaskbarOrShellChromeWindow(fg))
                 {
                     // Fall back to top visible application window
                 }
@@ -1065,11 +2029,14 @@ namespace Capri.Observer
             public bool IsVisible;
             public bool IsMinimized;
             public bool IsMaximized;
+            public bool IsFullscreen;
+            public bool IsElevated;
             public int X, Y, Width, Height;
 
             public string ToJson()
             {
                 return "{\"hwnd\":" + Hwnd +
+                    ",\"windowId\":" + Hwnd +
                     ",\"title\":\"" + EscapeJson(Title) + "\"" +
                     ",\"processName\":\"" + EscapeJson(ProcessName) + "\"" +
                     ",\"processId\":" + ProcessId +
@@ -1077,6 +2044,8 @@ namespace Capri.Observer
                     ",\"isVisible\":" + (IsVisible ? "true" : "false") +
                     ",\"isMinimized\":" + (IsMinimized ? "true" : "false") +
                     ",\"isMaximized\":" + (IsMaximized ? "true" : "false") +
+                    ",\"isFullscreen\":" + (IsFullscreen ? "true" : "false") +
+                    ",\"isElevated\":" + (IsElevated ? "true" : "false") +
                     ",\"bounds\":{\"x\":" + X + ",\"y\":" + Y + ",\"width\":" + Width + ",\"height\":" + Height + "}}";
             }
         }
@@ -1094,6 +2063,7 @@ namespace Capri.Observer
             public bool IsEnabled = true;
             public bool IsOffscreen = false;
             public bool HasKeyboardFocus = false;
+            public bool IsPassword = false;
             public int X, Y, Width, Height;
             public bool? IsReadOnly = null;
             public string ToggleState = null;
@@ -1128,6 +2098,7 @@ namespace Capri.Observer
                   .Append(",\"isOffscreen\":").Append(IsOffscreen ? "true" : "false")
                   .Append(",\"isEnabled\":").Append(IsEnabled ? "true" : "false")
                   .Append(",\"isFocused\":").Append(HasKeyboardFocus ? "true" : "false")
+                  .Append(",\"isPassword\":").Append(IsPassword ? "true" : "false")
                   .Append(",\"bounds\":{\"x\":").Append(X).Append(",\"y\":").Append(Y)
                   .Append(",\"width\":").Append(Width).Append(",\"height\":").Append(Height).Append("}");
 
@@ -1219,6 +2190,17 @@ namespace Capri.Observer
                 string pattern = "\"" + key + "\"\\s*:\\s*(-?\\d+)";
                 System.Text.RegularExpressions.Match m = System.Text.RegularExpressions.Regex.Match(json, pattern);
                 return m.Success ? long.Parse(m.Groups[1].Value) : fallback;
+            }
+            catch { return fallback; }
+        }
+
+        private static bool ExtractBool(string json, string key, bool fallback)
+        {
+            try
+            {
+                string pattern = "\"" + key + "\"\\s*:\\s*(true|false)";
+                System.Text.RegularExpressions.Match m = System.Text.RegularExpressions.Regex.Match(json, pattern, System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+                return m.Success ? string.Equals(m.Groups[1].Value, "true", StringComparison.OrdinalIgnoreCase) : fallback;
             }
             catch { return fallback; }
         }

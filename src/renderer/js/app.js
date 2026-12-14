@@ -10,6 +10,7 @@ import { Chat } from './chat.js';
 import { Setup } from './setup.js';
 import { Custom } from './custom.js';
 import { Inspector } from './inspector.js';
+import { DebugOverlay } from './debug-overlay.js';
 import { linesFor } from './lines.js';
 import { pick, fmt, reducedMotion, rand } from './util.js';
 
@@ -116,6 +117,13 @@ async function boot() {
   capri.setView(innerWidth, innerHeight, innerHeight - floorGap);
   capri.setScale(config.scale);
 
+  const debugOverlay = new DebugOverlay(document.getElementById('debug-overlay'), { capri, host });
+  debugOverlay.resize(innerWidth, innerHeight);
+  debugOverlay.setAutonomyMode(config.autonomyMode || 'confirm-all');
+  debugOverlay.setEnabled(Boolean(config.debugOverlay));
+  capri.onDebugState = () => debugOverlay.scheduleDraw();
+  capri.onTargetChange = () => debugOverlay.scheduleDraw();
+
   const mission = new Mission();
   const brain = new Brain({ capri, panel, voice, host, mission, lang: config.lang, assistant: config.assistant });
   brain.skin = initialSkin;
@@ -155,8 +163,8 @@ async function boot() {
   const refreshHit = () => {
     if (capri.dragging) return setInteractive(true);
     if (!mouse) return setInteractive(false);
-    const r = panel.rect();
-    const onPanel = r && mouse.x >= r.left && mouse.x <= r.right && mouse.y >= r.top && mouse.y <= r.bottom;
+    const r = panel.visible ? panel.rect() : null;
+    const onPanel = Boolean(r && mouse.x >= r.left && mouse.x <= r.right && mouse.y >= r.top && mouse.y <= r.bottom);
     document.body.style.cursor = onChip() ? 'pointer' : '';
     return setInteractive(Boolean(onPanel || capri.hit(mouse.x, mouse.y) || onChip()));
   };
@@ -225,6 +233,7 @@ async function boot() {
     refreshHit();
   };
   capri.onTeleport = (phase) => (phase === 'start' ? panel.suspend() : panel.resume());
+  capri.onDragState = (dragging) => host.setPetDragging?.(dragging);
   capri.chipAt = () => chip.center();
   capri.onStow = () => {
     chip.setMode(capri.mode);
@@ -248,44 +257,86 @@ async function boot() {
     const lines = when === 'end' ? brain.t.uplink : brain.t.gaze;
     if (!panel.visible && Math.random() < (when === 'end' ? 0.6 : 0.4)) panel.say({ kind: 'info', line: pick(lines), hold: 3800 });
   };
-  capri.onClick = () => {
-    if (panel.visible) panel.hide();
-    else brain.status();
-  };
   panel.onChar = (kind) => voice.play('blip', { mood: kind });
   panel.onTalk = (talking) => talking && capri.perform('talk');
   capri.onMenu = () => host.openMenu();
-  capri.onFlingHit = (hits) => {
-    const ouchText = Array(hits).fill('Ouch~').join(' ');
-    voice.play('ouch');
-    capri.hurt();
-    panel.say({
-      kind: 'alert',
-      face: 'wide',
-      badge: 'OUCH',
-      line: ouchText,
-      hold: 2400,
-    });
-  };
-  capri.onTripFall = () => {
-    voice.play('ouch');
-    capri.hurt();
-    panel.say({
-      kind: 'alert',
-      face: 'wide',
-      badge: 'OUCH',
-      line: 'Ouch~',
-      hold: 2400,
-    });
-  };
 
   // Her guide (guide.js): her welcome on first launch, and "How does it work?" in her menu,
   // where she takes you to things and points at them.
   const guide = new Guide({ capri, panel, voice, host, brain });
   // Talking to her (chat.js): "Talk to her" in her menu, or the button when you click her idle.
   const chat = new Chat({ capri, panel, voice, host, brain });
+  chat.autonomyMode = config.autonomyMode || 'confirm-all';
+
+  capri.onClick = () => {
+    if (chat.open) {
+      if (panel.minimized) panel.setMinimized(false, { user: true });
+      else if (chat.activeSession) panel.setMinimized(true, { user: true });
+      else panel.hide();
+      return;
+    }
+    if (panel.visible) panel.hide();
+    else brain.status();
+  };
+
+  let ouchBadgeTimer = 0;
+  const showOuch = (ouchText) => {
+    voice.play('ouch');
+    capri.hurt();
+    // Never evict an open chat or running TaskSession with the OUCH alert bubble!
+    if (chat.open || chat.activeSession) {
+      clearTimeout(ouchBadgeTimer);
+      panel.setFace('wide');
+      panel.setBadge?.('OUCH~');
+      ouchBadgeTimer = setTimeout(() => {
+        if (!chat.open) return;
+        panel.setBadge?.(chat.activeSession ? `${chat.activeSession.currentStep || 1}/${chat.activeSession.maxSteps}` : (brain.t.chat?.badge || 'CHAT'));
+      }, 1400);
+      return;
+    }
+    panel.say({
+      kind: 'alert',
+      face: 'wide',
+      badge: 'OUCH',
+      line: ouchText,
+      hold: 2400,
+      preserveChat: true,
+    });
+  };
+  capri.onFlingHit = (hits) => showOuch(Array(hits).fill('Ouch~').join(' '));
+  capri.onTripFall = () => showOuch('Ouch~');
   const inspector = new Inspector({ panel, host, capri, voice, brain });
   chat.inspector = inspector;
+  chat.onSpatialObservation = (obs) => debugOverlay.setObservation(obs);
+  host.onDesktopObservation?.((obs) => debugOverlay.setObservation(obs));
+  host.getDesktopObservation?.().then((obs) => obs && debugOverlay.setObservation(obs)).catch(() => {});
+  host.onActionLog?.(({ entry, log }) => debugOverlay.setActionLog(log, entry));
+  host.actionLog?.().then((log) => Array.isArray(log) && debugOverlay.setActionLog(log, log[0] || null)).catch(() => {});
+  host.onActionKillSwitch?.((info) => {
+    chat.stopActiveSession?.(info?.reason || 'killswitch');
+    chat.cancelPendingConfirmation();
+    capri.onKillSwitch();
+    if (chat.open) {
+      panel.setMinimized?.(false);
+      panel.setFace('wide');
+      panel.setBadge?.('KILL-SWITCH');
+      panel.setQuote(`🛑 Acil durdurma: tüm eylemler iptal edildi (${info?.reason || 'iptal'}).`);
+      return;
+    }
+    panel.say({
+      kind: 'alert',
+      face: 'wide',
+      badge: 'KILL-SWITCH',
+      line: `Acil durdurma: tüm eylemler iptal edildi (${info?.reason || 'iptal'}).`,
+      hold: 3600,
+    });
+  });
+  window.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') {
+      if (chat.pendingConfirmation) chat.cancelPendingConfirmation();
+      host.actionAbort?.('escape_key');
+    }
+  });
   brain.onTalk = () => chat.start();
   // Getting her chat going with buttons (setup.js): Ollama and a model, a key, or an address
   const setup = new Setup({ guide, panel, host, brain, capri, voice });
@@ -386,18 +437,26 @@ async function boot() {
   host.onWindows((data) => {
     capri.setWindows(data);
     brain.onWindows(data);
+    debugOverlay.setWindows(data);
   });
   // the windows as they are now: the watcher only speaks again when something changes
-  host.windowsNow().then((data) => data && capri.setWindows(data));
+  host.windowsNow().then((data) => {
+    if (data) {
+      capri.setWindows(data);
+      debugOverlay.setWindows(data);
+    }
+  });
 
   host.onResize(({ width, height, gap = 0 }) => {
     floorGap = gap;
     fx.resize(width, height);
+    debugOverlay.resize(width, height);
     chip.place(width, height - gap);
     capri.setView(width, height, height - gap);
   });
   window.addEventListener('resize', () => {
     fx.resize(innerWidth, innerHeight);
+    debugOverlay.resize(innerWidth, innerHeight);
     chip.place(innerWidth, innerHeight - floorGap);
     capri.setView(innerWidth, innerHeight, innerHeight - floorGap);
   });
@@ -407,6 +466,9 @@ async function boot() {
     capri.wander = cfg.wander;
     capri.possessWindows = cfg.possess;
     capri.restOn = cfg.rest || 'corner';
+    chat.autonomyMode = cfg.autonomyMode || 'confirm-all';
+    debugOverlay.setEnabled(Boolean(cfg.debugOverlay));
+    debugOverlay.setAutonomyMode(chat.autonomyMode);
     applyMotion(cfg.motion);
     if ((cfg.claude === false && brain.watching) || cfg.assistant !== brain.assistant) {
       guide.answer(null);
@@ -439,6 +501,25 @@ async function boot() {
     switch (cmd.name) {
       case 'skinReload':
         applySkin(cmd.skinId || activeSkinId, { announce: Boolean(cmd.announce) });
+        break;
+      case 'debugOverlay':
+        if (typeof cmd.on === 'boolean') debugOverlay.setEnabled(cmd.on);
+        else debugOverlay.toggle();
+        break;
+      case 'perchOnActiveWindow':
+        await capri.perchOnActiveWindow({ walk: Boolean(cmd.walk) });
+        break;
+      case 'moveToElement':
+        if (cmd.bounds) {
+          await capri.moveToElement(cmd.bounds, {
+            reaction: cmd.reaction || 'point',
+            label: cmd.label || '',
+            elementId: cmd.elementId || null,
+          });
+        }
+        break;
+      case 'returnToGround':
+        await capri.returnToGround();
         break;
       case 'say':
         if (cmd.text) {

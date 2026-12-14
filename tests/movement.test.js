@@ -154,9 +154,13 @@ test('Capri: walking and wall climbing state machine and physics', async () => {
     resolveAnglePose({ hasLeft: true, hasRight: true, facing: 1, stance: 'fall', vx: 450, actDirectional: true }),
     { angle: 'front', flipX: 1 },
   );
-  // Wall hang stays front-facing holding the monitor wall with the wall-side arm
+  // Wall hang & peek stay front-facing (never stuck in side-profile mode on walls)
   assert.deepEqual(
     resolveAnglePose({ hasLeft: true, hasRight: true, facing: -1, stance: 'wall_hang' }),
+    { angle: 'front', flipX: 1 },
+  );
+  assert.deepEqual(
+    resolveAnglePose({ hasLeft: true, hasRight: true, facing: -1, stance: 'peek', peekSide: 'left' }),
     { angle: 'front', flipX: 1 },
   );
 
@@ -302,6 +306,43 @@ test('Capri: walking and wall climbing state machine and physics', async () => {
   assert.ok(capri.climbState);
   capri.stopClimbing();
   assert.equal(capri.climbState, null);
+
+  // 6. Wall teleport / peek('left' | 'right') / drop near wall must switch from side profile to front + trigger wall_hang cling!
+  const prevRaf = globalThis.requestAnimationFrame;
+  globalThis.requestAnimationFrame = (cb) => setTimeout(() => cb(performance.now()), 4);
+  capri.sprites = { front: mockImage, left: mockImage, right: mockImage };
+  capri.facing = 1;
+  capri.setStance('walk', { dir: 1 });
+  capri.syncAnglePose();
+  assert.equal(capri.activeAngle, 'left', 'precondition: walking uses side profile');
+
+  // Arrive/teleport directly to left wall above floor -> switches to front + wall_hang cling
+  capri.busy = true;
+  await capri.arrive({ x: 35, y: 340 }, { beam: false });
+  capri.busy = false;
+  capri.drawFrame(t + 40);
+  assert.equal(capri.stance, 'wall_hang', 'teleporting to wall must trigger wall_hang clinging stance');
+  assert.equal(capri.activeAngle, 'front', 'teleporting to wall must reset side profile back to front');
+  assert.ok(capri.p.armL > 0.8 && capri.p.armR < 0, 'wall_hang after wall teleport grips wall edge');
+
+  // peek('right') teleports to right wall and immediately settles into front-facing wall_hang (not side-profile peek!)
+  capri.setStance('stand');
+  capri.perform = () => Promise.resolve();
+  await capri.peek('right');
+  capri.drawFrame(t + 60);
+  assert.equal(capri.stance, 'wall_hang', 'peek right must enter wall_hang clinging animation');
+  assert.equal(capri.activeAngle, 'front', 'peek right must NOT stay in side-profile mode');
+  assert.ok(capri.p.armR > 0.8 && capri.p.armL < 0, 'right wall_hang grips right monitor edge');
+
+  // Drag-and-drop near left wall gently also triggers wall_hang in front view
+  capri.setStance('walk', { dir: 1 });
+  capri.syncAnglePose();
+  capri.pos = { x: 42, y: 420 };
+  capri.drop(0, 0);
+  capri.drawFrame(t + 80);
+  assert.equal(capri.stance, 'wall_hang');
+  assert.equal(capri.activeAngle, 'front');
+  globalThis.requestAnimationFrame = prevRaf;
 
   capri.hidden = true;
 });

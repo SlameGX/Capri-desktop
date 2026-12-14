@@ -47,6 +47,9 @@ export class Panel {
     this.log = panel.querySelector('.panel__log');
     this.tag = panel.querySelector('.panel__tag');
     this.state = panel.querySelector('.panel__state');
+    this.minimizeBtn = panel.querySelector('.panel__minimize');
+    this.minimized = false;
+    this.onMinimizeChange = null; // (minimized: boolean, { user: boolean }) => void
     this.tickerVerb = ticker.querySelector('.ticker__verb');
     this.tickerTarget = ticker.querySelector('.ticker__target');
     this.current = null;
@@ -81,9 +84,31 @@ export class Panel {
       if (e.key === 'Escape') this.hide();
     });
     this.chatClose.addEventListener('click', () => this.hide());
-    this.chatInspect?.addEventListener('click', () => this.current?.onInspect?.());
+    this.chatInspect?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      if (this.current?.chat?.secret) {
+        const showing = this.chatInput.type === 'text';
+        this.chatInput.type = showing ? 'password' : 'text';
+        this.chatInspect.textContent = showing ? '👁️' : '🙈';
+        const label = showing ? 'Anahtarı göster / Show API key' : 'Anahtarı gizle / Hide API key';
+        this.chatInspect.title = label;
+        this.chatInspect.setAttribute('aria-label', label);
+        this.chatInspect.setAttribute('aria-pressed', String(!showing));
+        this.chatInput.focus();
+        return;
+      }
+      this.current?.onInspect?.();
+    });
+    this.minimizeBtn?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this.setMinimized(!this.minimized, { user: true });
+    });
 
     this.el.addEventListener('click', () => {
+      if (this.minimized) {
+        this.setMinimized(false, { user: true });
+        return;
+      }
       if (this.current?.chat) this.chatInput.focus(); // a chat stays until you close it
       else this.hide();
     });
@@ -120,11 +145,11 @@ export class Panel {
     // nor on something you may be reading: an answer, her report (progress lines don't knock it off)
     if (cur?.reply && this.visible && PRIORITY[msg.kind] < 2) return false;
     if (cur?.report && this.visible && PRIORITY[msg.kind] < 3) return false;
-    // nor on a chat with her: only a permission prompt breaks in; Claude finishing waits until after
-    // (even while she teleports and the panel is put aside for a moment). Her setup's panels with a
-    // line to type in (a key) aren't a chat: its next step follows them.
-    if (cur?.chat && !cur.guide && !this.el.hidden && !this.leaving && PRIORITY[msg.kind] < 4) {
-      if (PRIORITY[msg.kind] >= 3) this.missed = { ...msg, missedAt: performance.now() };
+    // nor on a chat with her: only a real breaking alert (not preserveChat) breaks in;
+    // Claude finishing waits until after (even while she teleports and the panel is put aside for a moment).
+    // Her setup's panels with a line to type in (a key) aren't a chat: its next step follows them.
+    if (cur?.chat && !cur.guide && !this.el.hidden && !this.leaving && (msg.preserveChat || PRIORITY[msg.kind] < 4)) {
+      if (!msg.preserveChat && PRIORITY[msg.kind] >= 3) this.missed = { ...msg, missedAt: performance.now() };
       return false;
     }
     if (cur && this.visible) this.onDismiss?.(cur);
@@ -136,6 +161,10 @@ export class Panel {
     this.setFace(msg.face || KIND_FACE[msg.kind] || 'grin');
     this.tag.textContent = msg.tag || '';
     this.state.textContent = msg.badge || this.labels.state[msg.kind] || '';
+    this.setMinimized(false, { silent: true });
+    if (this.minimizeBtn) {
+      this.minimizeBtn.hidden = !(msg.chat || msg.minimizable);
+    }
     this.quote.textContent = msg.quote || '';
     this.quote.hidden = !msg.quote;
     this.setProgress(msg.progress);
@@ -177,6 +206,28 @@ export class Panel {
     this.quote.textContent = text || '';
     this.quote.hidden = !text;
     this.place();
+  }
+
+  // Update the small badge in the corner (e.g. "2/8" while minimized during a TaskSession).
+  setBadge(text) {
+    if (!this.state) return;
+    this.state.textContent = text || '';
+    this.place();
+  }
+
+  // Collapse the speech bubble into a compact floating pill (click-through outside pill) or restore it.
+  setMinimized(on, { user = false, silent = false } = {}) {
+    const next = Boolean(on);
+    if (this.minimized === next) return;
+    this.minimized = next;
+    this.el.classList.toggle('is-minimized', next);
+    if (this.minimizeBtn) {
+      this.minimizeBtn.textContent = next ? '▢' : '—';
+      this.minimizeBtn.title = next ? 'Baloncuğu büyüt' : 'Simge durumuna küçült';
+      this.minimizeBtn.setAttribute('aria-label', this.minimizeBtn.title);
+    }
+    this.place();
+    if (!silent) this.onMinimizeChange?.(next, { user });
   }
 
   // Update panel portraits and speaker name when character/skin changes.
@@ -265,10 +316,14 @@ export class Panel {
   }
 
   renderActions(actions = [], onAction = null) {
-    this.actions.replaceChildren(...actions.map(({ id, label, primary }) => {
+    this.actions.replaceChildren(...actions.map(({ id, label, primary, raw }) => {
       const button = document.createElement('button');
       button.type = 'button';
-      button.className = primary ? 'panel__action is-primary' : 'panel__action';
+      button.className = [
+        'panel__action',
+        primary ? 'is-primary' : '',
+        raw ? 'is-raw' : '',
+      ].filter(Boolean).join(' ');
       button.dataset.id = id;
       button.textContent = label;
       button.addEventListener('click', (e) => {
@@ -296,12 +351,32 @@ export class Panel {
     this.note.hidden = !chat?.note;
     if (!chat) return;
     this.chatInput.type = chat.secret ? 'password' : 'text';
+    this.chatInput.maxLength = chat.secret ? 2048 : 500;
+    this.chatInput.value = '';
     this.chatInput.placeholder = chat.placeholder;
     this.chatInput.setAttribute('aria-label', chat.placeholder);
     this.chatInput.disabled = false;
     this.chatSend.disabled = false;
     this.chatSend.textContent = chat.send;
     this.chatClose.setAttribute('aria-label', chat.close);
+    if (this.chatInspect) {
+      this.chatInspect.disabled = false;
+      if (chat.secret) {
+        this.chatInspect.hidden = false;
+        this.chatInspect.textContent = '👁️';
+        this.chatInspect.title = 'Anahtarı göster / Show API key';
+        this.chatInspect.setAttribute('aria-label', 'Anahtarı göster / Show API key');
+        this.chatInspect.setAttribute('aria-pressed', 'false');
+      } else if (this.current?.onInspect) {
+        this.chatInspect.hidden = false;
+        this.chatInspect.textContent = '👁️';
+        this.chatInspect.title = 'Masaüstünü Gözlemle / Inspect Desktop';
+        this.chatInspect.setAttribute('aria-label', 'Masaüstünü Gözlemle / Inspect Desktop');
+        this.chatInspect.removeAttribute('aria-pressed');
+      } else {
+        this.chatInspect.hidden = true;
+      }
+    }
     if (chat.note) {
       const tag = document.createElement('b');
       tag.textContent = chat.noteTag || '';
@@ -450,6 +525,7 @@ export class Panel {
     this.stopStream();
     this.onTalk?.(false);
     if (this.el.hidden || this.leaving) return;
+    this.setMinimized(false, { silent: true });
     const gone = this.current;
     this.current = null;
     this.leaving = true;

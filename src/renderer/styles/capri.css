@@ -118,6 +118,13 @@ body {
   pointer-events: none;
 }
 
+.debug-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 2;
+  pointer-events: none;
+}
+
 /* her small forms (chip.js): her biochip in the corner, her mask floating while she sleeps */
 .chip {
   position: fixed;
@@ -280,6 +287,71 @@ body {
   clip-path: polygon(5px 0, 100% 0, 100% calc(100% - 5px), calc(100% - 5px) 100%, 0 100%, 0 5px);
 }
 
+.panel__minimize {
+  appearance: none;
+  border: 0;
+  padding: 1px 6px 2px;
+  margin-left: 2px;
+  background: var(--ink-2);
+  color: var(--paper);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  line-height: 1.2;
+  font-weight: 700;
+  cursor: pointer;
+  clip-path: polygon(4px 0, 100% 0, 100% calc(100% - 4px), calc(100% - 4px) 100%, 0 100%, 0 4px);
+}
+
+.panel__minimize:hover {
+  background: var(--violet);
+  color: var(--paper);
+}
+
+.panel.is-minimized {
+  width: auto !important;
+  max-width: 240px;
+  cursor: pointer;
+}
+
+.panel.is-minimized .panel__plate {
+  grid-template-columns: 28px auto;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 10px 6px 8px;
+  clip-path: polygon(
+    0 8px, 8px 0,
+    calc(100% - 10px) 0, 100% 10px,
+    100% 100%, 8px 100%, 0 calc(100% - 8px)
+  );
+}
+
+.panel.is-minimized .panel__face {
+  margin: 0;
+  width: 28px;
+  height: 28px;
+}
+
+.panel.is-minimized .panel__meta {
+  margin-bottom: 0;
+  align-items: center;
+  gap: 6px;
+}
+
+.panel.is-minimized .panel__tag,
+.panel.is-minimized .panel__line,
+.panel.is-minimized .panel__quote,
+.panel.is-minimized .panel__progress,
+.panel.is-minimized .panel__reply,
+.panel.is-minimized .panel__report,
+.panel.is-minimized .panel__summary,
+.panel.is-minimized .panel__log,
+.panel.is-minimized .panel__actions,
+.panel.is-minimized .panel__chat,
+.panel.is-minimized .panel__note,
+.panel.is-minimized .panel__tail {
+  display: none !important;
+}
+
 .panel[data-kind='alert'] .panel__state {
   animation: blink 900ms steps(2, jump-none) infinite;
 }
@@ -371,6 +443,10 @@ html[data-motion='reduced'] .panel__bar {
   flex-wrap: wrap;
   gap: 8px;
   margin: 12px 0 2px;
+  max-height: min(36vh, 240px);
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--violet) transparent;
 }
 
 .panel__action {
@@ -387,6 +463,11 @@ html[data-motion='reduced'] .panel__bar {
   cursor: pointer;
   clip-path: polygon(7px 0, 100% 0, 100% calc(100% - 7px), calc(100% - 7px) 100%, 0 100%, 0 7px);
   transition: background 150ms var(--ease-out), color 150ms var(--ease-out);
+}
+
+.panel__action.is-raw {
+  text-transform: none;
+  letter-spacing: 0.02em;
 }
 
 .panel__action:hover {

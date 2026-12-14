@@ -9,7 +9,7 @@ const llm = require('./llm');
 const skins = require('./skins');
 
 const VISION_OLLAMA_RE = /(gemma3|llava|qwen2\.?5?-?vl|qwen3-vl|llama3\.2-vision|minicpm-v|moondream|bakllava|cogvlm|internvl|pixtral)/i;
-const VISION_PROVIDERS = ['ollama', 'gemini', 'openai', 'openrouter', 'lmstudio', 'llamacpp', 'custom'];
+const VISION_PROVIDERS = ['ollama', 'gemini', 'vertex', 'openai', 'openrouter', 'lmstudio', 'llamacpp', 'custom'];
 
 function buildPosePrompt(angle = 'front') {
   const angleDesc = angle === 'left'
@@ -63,7 +63,8 @@ function parsePoseJson(text, angle = 'front') {
 function getProviderKey(id, cfg) {
   const p = llm.PROVIDERS[id];
   if (!p) return '';
-  const raw = cfg?.apiKeys?.[id] || (p.env && process.env[p.env]) || '';
+  const vertexFallback = id === 'vertex' ? process.env.GOOGLE_CLOUD_API_KEY : '';
+  const raw = cfg?.apiKeys?.[id] || (p.env && process.env[p.env]) || vertexFallback || '';
   return typeof raw === 'string' && raw.startsWith('enc:') ? '' : raw;
 }
 
@@ -108,11 +109,12 @@ async function pickVisionTarget(cfg = {}, deps = {}) {
 
     let model = (active === id && cfg.chatModel) ? cfg.chatModel : '';
     if (!model) {
-      if (id === 'gemini') model = 'gemini-2.5-flash';
+      if (id === 'gemini' || id === 'vertex') model = 'gemini-2.5-flash';
       else if (id === 'openai') model = 'gpt-4o-mini';
       else if (id === 'openrouter') model = 'google/gemini-2.5-flash';
     }
-    return { id, url: p.url, key, model };
+    const url = id === 'vertex' ? llm.vertexBaseUrl(cfg) : p.url;
+    return { id, url, key, model };
   }
 
   return null;
@@ -158,6 +160,33 @@ async function detectPoseWithAI({ dataUrl, angle = 'front' } = {}, cfg = {}, dep
       }
       const data = await res.json();
       text = data?.message?.content || '';
+    } else if (target.id === 'vertex') {
+      const m = /^data:(image\/[a-z0-9+.-]+);base64,(.+)$/i.exec(dataUrl);
+      if (!m) throw new Error('Geçersiz görsel formatı.');
+      const res = await fetchFn(`${target.url}/${encodeURIComponent(target.model)}:generateContent`, {
+        method: 'POST',
+        headers: llm.vertexHeaders(target.key),
+        body: JSON.stringify({
+          contents: [
+            {
+              role: 'user',
+              parts: [
+                { text: prompt },
+                { inlineData: { mimeType: m[1], data: m[2] } },
+              ],
+            },
+          ],
+          generationConfig: { temperature: 0.1, responseMimeType: 'application/json' },
+        }),
+        signal: timeoutSignal,
+      });
+      if (!res.ok) {
+        const body = await res.text().catch(() => '');
+        throw new Error(body.slice(0, 180) || `vertex HTTP ${res.status}`);
+      }
+      const data = await res.json();
+      const parts = data?.candidates?.[0]?.content?.parts || [];
+      text = parts.filter((part) => !part.thought && part.text).map((part) => part.text).join('');
     } else {
       const headers = {
         'content-type': 'application/json',

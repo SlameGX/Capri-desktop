@@ -14,6 +14,8 @@ const { TRAY, LANGS } = require('./labels');
 const { createBridge } = require('./bridge');
 const { startWindowWatch } = require('./windows');
 const observer = require('./observer');
+const { ActionExecutor } = require('./action-executor');
+const safety = require('./safety');
 const llm = require('./llm');
 const setup = require('./setup');
 const apps = require('./apps');
@@ -43,6 +45,7 @@ let tray = null;
 let trayMenu = null; // also what she opens when you right-click her
 let demoTimer = null;
 let windowWatch = null;
+let actionExecutor = null;
 // the watcher only speaks when something changes: the overlay asks for this when it (re)loads
 let lastWindows = null;
 let chatModels = null; // the provider's models, as last seen (null: not reached)
@@ -206,6 +209,13 @@ function toggleVisible(force) {
   rebuildTray();
 }
 
+// Ctrl+Alt+D: toggle click-through spatial Debug Overlay (active window top edge & target bounding boxes).
+function toggleDebugOverlay(force) {
+  const debugOverlay = typeof force === 'boolean' ? force : !config.load().debugOverlay;
+  updateConfig({ debugOverlay });
+  sendCommand('debugOverlay', { on: debugOverlay });
+}
+
 function playDemo() {
   clearTimeout(demoTimer);
   const steps = demoSteps(resolveLang(config.load().lang)); // in her language
@@ -264,6 +274,9 @@ function rendererConfig() {
 
 function updateConfig(patch) {
   config.save(patch);
+  if (patch.chatModel && Array.isArray(chatModels) && !chatModels.includes(patch.chatModel)) {
+    chatModels = [patch.chatModel, ...chatModels];
+  }
   if ('rest' in patch) fitOverlay(); // the taskbar in her window or not
   if ('telegram' in patch) telegram.reload();
   const cfg = rendererConfig();
@@ -335,6 +348,26 @@ function rebuildTray() {
     ...(cfg.claude ? [{ label: t.report, click: () => sendCommand('report') }] : []),
     { label: t.talk, click: () => sendCommand('chat') },
     { label: t.inspect, click: () => sendCommand('inspect') },
+    {
+      label: t.debugOverlay,
+      type: 'checkbox',
+      checked: Boolean(cfg.debugOverlay),
+      accelerator: 'Ctrl+Alt+D',
+      click: (item) => toggleDebugOverlay(item.checked),
+    },
+    {
+      label: t.autonomy,
+      submenu: [
+        ['read-only', t.autonomyReadOnly],
+        ['confirm-all', t.autonomyConfirmAll],
+        ['safe-auto', t.autonomySafeAuto],
+      ].map(([mode, label]) => ({
+        label,
+        type: 'radio',
+        checked: safety.normalizeAutonomyMode(cfg.autonomyMode) === mode,
+        click: () => updateConfig({ autonomyMode: mode }),
+      })),
+    },
     { label: t.custom, click: () => sendCommand('customize') },
     (() => {
       const allSkins = skins.listSkins();
@@ -577,6 +610,11 @@ async function refreshModels() {
     chatErrorCode = err.code || null;
     return null;
   });
+  if (Array.isArray(chatModels) && chatModels.length && cfg.chatModel && !chatModels.includes(cfg.chatModel)) {
+    if (cfg.provider === 'custom' || (cfg.provider === 'vertex' && /^gemini-/i.test(cfg.chatModel))) {
+      chatModels = [cfg.chatModel, ...chatModels];
+    }
+  }
   rebuildTray();
   return chatModels;
 }
@@ -617,7 +655,8 @@ async function chatWithFallback(cfg, messages, send, signal, streamed) {
 }
 
 async function pickProvider(provider) {
-  updateConfig({ provider });
+  const before = config.load();
+  updateConfig({ provider, ...(before.provider !== provider && { chatModel: null }) });
   await refreshModels();
   if (chatErrorCode) sendCommand('setupKey'); // it needs a key or an address: she asks for it
 }
@@ -859,6 +898,7 @@ function registerIpc() {
     if (!llm.PROVIDERS[provider]) return { ok: false, error: 'unknown provider' };
     const before = config.load();
     const patch = { provider };
+    if (before.provider !== provider) patch.chatModel = null;
     if (key !== undefined) {
       const trimmed = String(key || '').trim();
       if (trimmed) {
@@ -871,9 +911,14 @@ function registerIpc() {
     if (url) patch.customUrl = String(url).trim();
     updateConfig(patch);
     const models = await refreshModels();
-    if (models?.length) return { ok: true, model: pickModel() };
+    if (models?.length) return { ok: true, model: pickModel(), models };
     const error = models ? 'no model' : chatError || 'offline';
-    updateConfig({ provider: before.provider, apiKeys: before.apiKeys, customUrl: before.customUrl });
+    updateConfig({
+      provider: before.provider,
+      chatModel: before.chatModel,
+      apiKeys: before.apiKeys,
+      customUrl: before.customUrl,
+    });
     await refreshModels();
     return { ok: false, error };
   });
@@ -886,10 +931,16 @@ function registerIpc() {
   ipcMain.handle('apps:close', (_e, { name, force }) => apps.close(name, { force }).catch((err) => ({ error: err.message })));
   // opening things you ask her to (launch.js): an app or a game, your music, a website
   ipcMain.handle('apps:findLaunch', (_e, text) => launch.find(String(text || '')).catch(() => null));
-  ipcMain.handle('apps:launch', (_e, item) => launch.launch(item).then(() => ({ ok: true }), (err) => ({ ok: false, error: err.message })));
+  ipcMain.handle('apps:launch', (_e, item) => {
+    if (overlay && !overlay.isDestroyed()) overlay.blur();
+    return launch.launch(item).then(() => ({ ok: true }), (err) => ({ ok: false, error: err.message }));
+  });
   ipcMain.handle('apps:media', (_e, action) => launch.media(action));
   ipcMain.handle('apps:music', (_e, query) => launch.music(query).catch(() => false));
-  ipcMain.handle('apps:site', (_e, address) => launch.site(address).catch(() => false));
+  ipcMain.handle('apps:site', (_e, address) => {
+    if (overlay && !overlay.isDestroyed()) overlay.blur();
+    return launch.site(address).catch(() => false);
+  });
   // typing to her: the overlay takes the keyboard while the chat is open, and gives it back after
   ipcMain.on('overlay:focus', (_e, on) => {
     if (!overlay) return;
@@ -951,6 +1002,43 @@ function registerIpc() {
   });
   ipcMain.handle('observer:latest', () => observer.getLatestObservation());
   ipcMain.handle('observer:status', () => observer.getStatus());
+  ipcMain.handle('observer:listWindows', () => observer.listWindows().catch(() => []));
+  ipcMain.handle('observer:focusWindow', async (_e, req = {}) => {
+    try {
+      if (overlay && !overlay.isDestroyed()) overlay.blur();
+      return await observer.focusWindow(req || {});
+    } catch (err) {
+      return { focused: false, reason: err?.message || 'focus_failed' };
+    }
+  });
+
+  // OS Action Executor IPC (Hybrid Native UIA + Coordinate SendInput + Safety Policy + Kill-Switch)
+  ipcMain.handle('action:evaluate', async (_e, req = {}) => {
+    if (!actionExecutor) return { policy: { allowed: false, blocked: true, blockReason: 'executor_unavailable' }, freshness: { fresh: false, reason: 'executor_unavailable' } };
+    return actionExecutor.evaluate(req.action, {
+      element: req.element || null,
+      expectedWindowId: req.expectedWindowId || 0,
+      activeWindow: req.activeWindow || null,
+    });
+  });
+  ipcMain.handle('action:execute', async (_e, req = {}) => {
+    if (!actionExecutor) return { status: 'failed', reason: 'executor_unavailable' };
+    return actionExecutor.execute(req.action, {
+      element: req.element || null,
+      expectedWindowId: req.expectedWindowId || 0,
+      activeWindow: req.activeWindow || null,
+      approved: Boolean(req.approved),
+      skipVerify: Boolean(req.skipVerify),
+    });
+  });
+  ipcMain.handle('action:abort', (_e, reason) => {
+    if (!actionExecutor) return { aborted: false };
+    return actionExecutor.triggerKillSwitch(String(reason || 'user_abort'));
+  });
+  ipcMain.handle('action:log', () => (actionExecutor ? actionExecutor.getActionLog() : []));
+  ipcMain.on('pet:dragging', (_e, dragging) => {
+    actionExecutor?.setPetDragging?.(Boolean(dragging));
+  });
 }
 
 // Only in --dev: lets scripts drive the overlay and grab frames of it (no desktop content, just our window).
@@ -1072,9 +1160,43 @@ function main() {
     });
     const handle = overlay.getNativeWindowHandle();
     const selfHwnd = handle.length >= 8 ? handle.readBigUInt64LE(0) : BigInt(handle.readUInt32LE(0));
+    observer.setSpatialContextProvider(() => {
+      if (!overlay || overlay.isDestroyed()) return { screenApi: screen };
+      return {
+        overlayBounds: overlay.getBounds(),
+        screenApi: screen,
+        displays: screen.getAllDisplays(),
+        fallbackScaleFactor: targetDisplay().scaleFactor || 1,
+      };
+    });
     observer.startObserverHelper({ overlayHwnd: Number(selfHwnd) });
     observer.onObservationUpdate((obs) => {
       overlay?.webContents.send('observer:update', obs);
+    });
+    actionExecutor = new ActionExecutor({
+      observer,
+      getConfig: () => config.load(),
+      getOverlayBounds: () => (overlay && !overlay.isDestroyed() ? overlay.getBounds() : { x: 0, y: 0, width: 1920, height: 1080 }),
+      getScreenApi: () => screen,
+      getDisplays: () => screen.getAllDisplays(),
+      clipboardApi: clipboard,
+      // Self-Click Guard: disable overlay mouse capture & blur right before OS pointer input
+      beforeOsPointerInput: () => {
+        if (!overlay || overlay.isDestroyed()) return;
+        overlay.setFocusable(false);
+        overlay.blur();
+        overlay.setIgnoreMouseEvents(true, { forward: false });
+      },
+      afterOsPointerInput: () => {
+        if (!overlay || overlay.isDestroyed()) return;
+        overlay.setIgnoreMouseEvents(true, { forward: true });
+      },
+      onActionLog: (entry, log) => {
+        overlay?.webContents.send('action:log', { entry, log });
+      },
+      onKillSwitch: (info) => {
+        overlay?.webContents.send('action:killswitch', info);
+      },
     });
     createBridge({
       port: PORT,
@@ -1086,9 +1208,10 @@ function main() {
       onDebug: DEV ? debugHandler : null,
     });
     globalShortcut.register('Control+Alt+C', () => toggleVisible());
+    globalShortcut.register('Control+Alt+D', () => toggleDebugOverlay());
     llm.restoreClaude(readMemory().claude);
     refreshModels(); // for her menu's model list
-    setTimeout(() => launch.launchables().catch(() => {}), 20000); // what she can open, before you ask
+    setTimeout(() => launch.launchables().catch(() => {}), 2000); // what she can open, before you ask
     telegram.start({
       config,
       chatWithFallback,

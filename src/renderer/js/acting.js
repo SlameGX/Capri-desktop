@@ -632,6 +632,62 @@ export const ACTS = {
     ],
   },
 
+  // playful tap/poke toward a UI element during a click action
+  tap: {
+    priority: 2,
+    fps: 24,
+    directional: true,
+    keys: [
+      [2, { sy: 0.90, sx: 1.07, bob: 4, tilt: -4, reach: -0.22, long: 0.9, mane: -0.1 }],
+      [1, { sy: 1.12, sx: 0.92, bob: -10, tilt: 7, reach: 0.96, long: 1.55, mane: 0.35, smear: [-10, -4] }, 'action_tap'],
+      [2, { sy: 1.04, sx: 0.97, bob: -6, tilt: 5, reach: 1.02, long: 1.48, mane: 0.25 }],
+      [2, { sy: 0.95, sx: 1.04, bob: 2, tilt: 1, reach: 0.42, long: 1.1 }],
+      [2, { sy: 1.01, sx: 0.99, bob: 0, tilt: 0, reach: 0.05, long: 1 }],
+      [1, {}],
+    ],
+  },
+
+  // brisk dual-paw typing motion while injecting text into an input
+  typing: {
+    priority: 2,
+    fps: 24,
+    directional: true,
+    keys: [
+      ...rep(3, [
+        [2, { head: 0.09, tilt: 3, bob: 1, armL: 0.52, armR: 0.16, mane: 0.12, sy: 0.98, sx: 1.02 }, 'type_tick'],
+        [2, { head: 0.11, tilt: 3.5, bob: -1, armL: 0.16, armR: 0.56, mane: 0.16, sy: 1.01, sx: 0.99 }],
+      ]),
+      [2, { head: 0.04, tilt: 1, bob: 0, armL: 0.08, armR: 0.08 }],
+      [1, {}],
+    ],
+  },
+
+  // puzzled double head-tilt when an action fails, is stale, or is blocked
+  confused: {
+    priority: 2,
+    directional: true,
+    keys: [
+      [2, { head: -0.14, tilt: -3, mane: 0.18, arms: 0.22, bob: -2 }, 'action_confused'],
+      [4, { head: -0.18, tilt: -4, mane: 0.14, arms: 0.18, bob: -1 }],
+      [1, { head: 0.12, tilt: 3, mane: 0.24, smear: [-8, 0], arms: 0.26 }],
+      [5, { head: 0.18, tilt: 4, mane: 0.16, arms: 0.15 }],
+      [2, { head: 0.06, tilt: 1, mane: 0.04 }],
+      [1, {}],
+    ],
+  },
+
+  // losing balance when a perched window is yanked, resized, or vanishes from under her
+  lose_balance: {
+    priority: 2,
+    fps: 24,
+    directional: true,
+    keys: [
+      [2, { sy: 1.08, sx: 0.93, bob: -6, tilt: -18, armL: 1.05, armR: 0.45, kickL: 0.48, kickR: -0.15, mane: 0.35, head: -0.14, smear: [10, -6] }, 'trip_slip'],
+      [2, { sy: 1.12, sx: 0.91, bob: -10, tilt: 16, armL: 0.52, armR: 1.15, kickL: -0.12, kickR: 0.52, mane: 0.45, head: 0.12, smear: [-10, -8] }],
+      [2, { sy: 1.14, sx: 0.90, bob: -4, tilt: -8, armL: 1.12, armR: 0.95, kickL: 0.32, kickR: 0.28, mane: 0.50, head: -0.06 }],
+    ],
+  },
+
   // tripping & slipping while walking: foot skids out, body tilts back into air, thumps down hard
   trip: {
     priority: 3,
