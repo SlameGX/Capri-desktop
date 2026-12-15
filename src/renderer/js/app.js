@@ -11,6 +11,7 @@ import { Setup } from './setup.js';
 import { Custom } from './custom.js';
 import { Inspector } from './inspector.js';
 import { DebugOverlay } from './debug-overlay.js';
+import { createAudioReactor } from './audioReactor.js';
 import { linesFor } from './lines.js';
 import { pick, fmt, reducedMotion, rand } from './util.js';
 
@@ -349,6 +350,32 @@ async function boot() {
   const custom = new Custom({ guide, host, brain, capri, voice });
   guide.custom = custom;
   brain.custom = mine(config);
+
+  // System audio / music reaction (only runs when idle & non-busy; deferred until after intro to avoid startup hitch)
+  capri.canMusicReact = () => {
+    if (panel.visible) return 'panel';
+    if (chat.open) return 'chat';
+    if (chat.activeSession) return 'taskSession';
+    if (guide.running) return 'guide';
+    if (brain.busySessions.length) return 'brainBusy';
+    return true;
+  };
+  let musicReactionEnabled = config.musicReaction !== false;
+  let audioStartDeferredTimer = 0;
+  let audioBootReady = false;
+  const audioReactor = createAudioReactor({
+    onMusicStateChange: (playing) => capri.setMusicPlaying(playing),
+    onLevel: (level) => capri.setMusicLevel(level),
+    onBeat: (intensity, meta) => capri.pulseMusicBeat(intensity, meta),
+    getReactionStatus: () => {
+      const reason = capri.musicBlockReason();
+      return { canReact: reason === null, blockReason: reason || 'none' };
+    },
+  });
+  window.addEventListener('beforeunload', () => {
+    clearTimeout(audioStartDeferredTimer);
+    audioReactor.stop();
+  });
   // the first Claude Code event that ever reaches her: so you know it worked
   brain.linked = config.linked;
   brain.watching = config.claude !== false;
@@ -470,6 +497,13 @@ async function boot() {
     debugOverlay.setEnabled(Boolean(cfg.debugOverlay));
     debugOverlay.setAutonomyMode(chat.autonomyMode);
     applyMotion(cfg.motion);
+    musicReactionEnabled = cfg.musicReaction !== false;
+    if (audioBootReady) {
+      if (musicReactionEnabled && !audioReactor.isRunning()) audioReactor.start();
+      else if (!musicReactionEnabled && audioReactor.isRunning()) audioReactor.stop();
+    } else if (!musicReactionEnabled) {
+      clearTimeout(audioStartDeferredTimer);
+    }
     if ((cfg.claude === false && brain.watching) || cfg.assistant !== brain.assistant) {
       guide.answer(null);
       panel.hide();
@@ -793,6 +827,12 @@ async function boot() {
   if (config.visible === false) capri.stowNow();
   else if (intro) await capri.intro(capri.spot('post'));
   else await capri.materialize(capri.spot('post'));
+
+  // Start audio-only loopback cleanly right after the entrance animation finishes
+  audioStartDeferredTimer = setTimeout(() => {
+    audioBootReady = true;
+    if (musicReactionEnabled && !audioReactor.isRunning()) audioReactor.start();
+  }, 300);
   // Windows has its animations off and she's following it: she barely moves. The first time, she
   // says so and asks whether to move anyway (her menu › Animations changes it later).
   if (reducedMotion.setting === 'auto' && reducedMotion.system && !config.motionAsked) {

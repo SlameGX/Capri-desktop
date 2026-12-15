@@ -6,7 +6,7 @@ const fs = require('node:fs');
 const { pathToFileURL } = require('node:url');
 const {
   app, BrowserWindow, Tray, Menu, ipcMain, screen, protocol, net, shell, globalShortcut, nativeImage,
-  clipboard, ClipboardItem, dialog, powerMonitor,
+  clipboard, ClipboardItem, dialog, powerMonitor, desktopCapturer, session,
 } = require('electron');
 
 const config = require('./config');
@@ -269,7 +269,7 @@ function resolveLang(setting) {
 // What the overlay gets: `lang` is the resolved one, `langSetting` what the user picked.
 function rendererConfig() {
   const { apiKeys, ...cfg } = config.load(); // the keys stay here: the overlay only learns which ones are set
-  return { ...cfg, keys: Object.keys(apiKeys || {}), assistant: activeAssistant().id, lang: resolveLang(cfg.lang), langSetting: cfg.lang, floorGap: overlayArea().gap };
+  return { ...cfg, keys: Object.keys(apiKeys || {}), assistant: activeAssistant().id, lang: resolveLang(cfg.lang), langSetting: cfg.lang, floorGap: overlayArea().gap, dev: DEV };
 }
 
 function updateConfig(patch) {
@@ -453,6 +453,7 @@ function rebuildTray() {
       label: t.sound,
       submenu: [
         { label: t.mute, type: 'checkbox', checked: cfg.muted, click: (item) => updateConfig({ muted: item.checked }) },
+        { label: t.musicReaction, type: 'checkbox', checked: cfg.musicReaction !== false, click: (item) => updateConfig({ musicReaction: item.checked }) },
         { type: 'separator' },
         {
           label: t.soundsDir,
@@ -1135,6 +1136,7 @@ function applyRender() {
 }
 
 function main() {
+  app.commandLine.appendSwitch('autoplay-policy', 'no-user-gesture-required');
   applyRender();
   if (!app.requestSingleInstanceLock()) {
     app.quit();
@@ -1146,6 +1148,32 @@ function main() {
   app.whenReady().then(() => {
     if (!['codex', 'claude'].includes(config.load().assistant)) config.save({ assistant: activeAssistant().id });
     serveProtocol();
+    session.defaultSession.setDisplayMediaRequestHandler(async (request, callback) => {
+      try {
+        // Pure audio-only WASAPI loopback: skips desktopCapturer / DXGI screen enumeration
+        // that otherwise stalls Windows DWM & mouse cursor for ~1.5s.
+        if (!request?.videoRequested) {
+          callback({ audio: 'loopback' });
+          return;
+        }
+        if (request.frame) {
+          callback({ video: request.frame, audio: 'loopback' });
+          return;
+        }
+        const sources = await desktopCapturer.getSources({
+          types: ['screen'],
+          thumbnailSize: { width: 0, height: 0 },
+        });
+        if (!sources || sources.length === 0) {
+          callback({});
+          return;
+        }
+        callback({ video: sources[0], audio: 'loopback' });
+      } catch (err) {
+        console.warn('[capri] display media loopback handler failed:', err?.message || err);
+        callback({});
+      }
+    });
     registerIpc();
     createOverlay();
     createTray();

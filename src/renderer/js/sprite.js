@@ -955,14 +955,18 @@ export function computeBoundsFromRgba(data, width, height) {
   let minY = height;
   let maxX = -1;
   let maxY = -1;
+  let solidMaxY = -1;
   const mids = [];
   for (let y = 0; y < height; y++) {
     let rMin = width;
     let rMax = -1;
+    let rowSolid = false;
     for (let x = 0; x < width; x++) {
-      if (data[(y * width + x) * 4 + 3] > 20) {
+      const a = data[(y * width + x) * 4 + 3];
+      if (a > 20) {
         if (x < rMin) rMin = x;
         if (x > rMax) rMax = x;
+        if (a > 80) rowSolid = true;
       }
     }
     if (rMax >= rMin) {
@@ -970,17 +974,19 @@ export function computeBoundsFromRgba(data, width, height) {
       if (rMax > maxX) maxX = rMax;
       if (y < minY) minY = y;
       if (y > maxY) maxY = y;
+      if (rowSolid && y > solidMaxY) solidMaxY = y;
       mids.push((rMin + rMax + 1) * 0.5 / width);
     }
   }
   if (maxX < minX || maxY < minY) return null;
+  const bottomY = solidMaxY >= 0 ? solidMaxY : maxY;
   mids.sort((a, b) => a - b);
   const spineX = mids.length ? mids[Math.floor(mids.length * 0.5)] : (minX + maxX + 1) * 0.5 / width;
   return {
     minX: minX / width,
     maxX: (maxX + 1) / width,
     minY: minY / height,
-    maxY: (maxY + 1) / height,
+    maxY: (bottomY + 1) / height,
     spineX,
   };
 }
@@ -996,7 +1002,7 @@ function getOpaqueBounds(image) {
   const ih = image.naturalHeight || image.height || 0;
   if (iw < 4 || ih < 4) return null;
   try {
-    const scale = Math.min(1, 160 / Math.max(iw, ih));
+    const scale = Math.min(1, 384 / Math.max(iw, ih));
     const w = Math.max(8, Math.round(iw * scale));
     const h = Math.max(8, Math.round(ih * scale));
     const c = document.createElement('canvas');

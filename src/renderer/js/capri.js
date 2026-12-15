@@ -164,7 +164,7 @@ export class Capri {
 
     this.scale = 0.6;
     this.view = { w: innerWidth, h: innerHeight, floor: innerHeight }; // floor: the top of the taskbar
-    this.pos = { x: innerWidth - 200, y: innerHeight - 6 }; // her feet
+    this.pos = { x: innerWidth - 200, y: this.floor }; // her feet
     this.facing = 1; // 1: as drawn (reaching left), -1: mirrored
     this.mode = 'idle'; // idle | work | alert | sleep
     this.stance = 'stand';
@@ -244,6 +244,26 @@ export class Capri {
     this.chipAt = null;   // () => the biochip's middle on screen
     this.onDoze = null;   // ('start', face) | 'waking' | 'end': down to her mask and back
 
+    // System audio / music reaction (only runs when idle & non-busy)
+    this.musicPlaying = false;
+    this.musicEnergy = 0;
+    this.musicBands = { bass: 0, mid: 0, high: 0, vocal: 0 };
+    this.musicBeatInterval = 500;
+    this.musicSway = 0;
+    this.musicTargetSway = 0;
+    this.musicStyle = 'chill'; // chill | rap_flow | pump_hop | side_shuffle | cyber_groove
+    this.musicSpin = null; // brief hype turnaround spin on big drops
+    this._musicPhraseBeats = 0;
+    this._musicStyleIdx = 0;
+    this._lastGrooveAt = 0;
+    this._lastBeatAt = 0;
+    this._lastDropFxAt = -Infinity;
+    this._lastSpinAt = -Infinity;
+    this.musicBeat = null;
+    this._musicBeatCount = 0;
+    this._lastMusicNoteAt = -Infinity;
+    this.canMusicReact = null; // optional external guard (e.g. dialogue/panel/session active)
+
     this.activeAngle = 'front';
     this.flipX = this.facing;
     this.alphaMaps = this.buildAlphaMaps(this.sprites, skin?.rigMode || 'capri');
@@ -290,11 +310,16 @@ export class Capri {
 
   // Hot-swap character/skin texture, rig mode, shader uniforms and hit mask with a glitch flash.
   setSkin(imageOrSprites, skin) {
+    const wasOnFloor = this.stance === 'stand' && Math.abs(this.pos.y - this.floor) < 12;
     this.skin = skin;
     this.sprites = normalizeSpritesInput(imageOrSprites);
     this.sprite.setImage(this.sprites, skin);
     this.alphaMaps = this.buildAlphaMaps(this.sprites, skin?.rigMode || 'capri');
     this.syncAnglePose();
+    if (wasOnFloor) {
+      this.pos.y = this.floor;
+      this.place();
+    }
     if (!reducedMotion.matches) {
       this.p.glitchSeed = Math.random() * 100;
       this.p.glitch = 0.75;
@@ -327,12 +352,17 @@ export class Capri {
     return this.perch && this.perch.id !== 'taskbar' ? this.perch.id : null;
   }
 
+  isCustomSkin() {
+    const mode = this.skin?.rigMode;
+    return mode === 'custom' || mode === 'rigged';
+  }
+
   screenLimits() {
     const s = this.scale;
     const minX = Math.round(40 * s + 15);
     const maxX = Math.max(minX, this.view.w - minX);
     const minY = Math.min(this.floor, Math.round(SPRITE.feet.y * s * 0.45 + 8));
-    const maxY = Math.max(minY, this.view.h - 2);
+    const maxY = Math.max(minY, this.isCustomSkin() ? this.view.h : this.view.h - 2);
     return { minX, maxX, minY, maxY };
   }
 
@@ -375,17 +405,22 @@ export class Capri {
     this.alphaMap = this.alphaMaps?.[pose.angle] || this.alphaMaps?.front || this.alphaMap;
   }
 
-  place() {
+  place(now = performance.now()) {
     if (this.stance !== 'peek') {
       this.clampToScreen(this.pos);
     }
     this.syncAnglePose();
+    const beat = this.musicBeatOffset(now);
     const s = this.scale;
-    const left = this.pos.x - (SPRITE.pad + SPRITE.feet.x) * s;
-    const top = this.pos.y - (SPRITE.pad + SPRITE.feet.y) * s + this.bob;
-    const turn = (this.upside ? 180 : 0) + this.tilt;
-    this.root.style.transform = `translate3d(${Math.round(left)}px, ${Math.round(top)}px, 0)`;
-    this.canvas.style.transform = `rotate(${turn.toFixed(2)}deg) scale(${((this.flipX ?? this.facing) * this.sx).toFixed(3)}, ${this.sy.toFixed(3)})`;
+    const left = this.pos.x - (SPRITE.pad + SPRITE.feet.x) * s + (beat.dx || 0);
+    const top = this.pos.y - (SPRITE.pad + SPRITE.feet.y) * s + this.bob + beat.bob;
+    const turn = (this.upside ? 180 : 0) + this.tilt + beat.tilt;
+    const sx = (this.flipX ?? this.facing) * this.sx * beat.sx;
+    const sy = this.sy * beat.sy;
+    const leftCss = beat.dx ? left.toFixed(2) : Math.round(left);
+    const topCss = beat.bob ? top.toFixed(2) : Math.round(top);
+    this.root.style.transform = `translate3d(${leftCss}px, ${topCss}px, 0)`;
+    this.canvas.style.transform = `rotate(${turn.toFixed(2)}deg) scale(${sx.toFixed(3)}, ${sy.toFixed(3)})`;
     this.onMove?.(this.head());
     this.onDebugState?.();
   }
@@ -461,7 +496,7 @@ export class Capri {
   }
 
   get floor() {
-    return this.view.floor - 6;
+    return this.isCustomSkin() ? this.view.floor : this.view.floor - 6;
   }
 
   spot(name) {
@@ -740,15 +775,398 @@ export class Capri {
   interval() {
     if (this.stance === 'fall' || this.stance === 'walk' || this.stance === 'climb' || this.stance === 'wall_slide' || this.perchFollowTarget) return 0;
     if (this.busy || this.act?.player.act.fps === 24) return ON_ONES;
+    if (this.musicPlaying && (this.musicBeat || this.musicSpin || this.musicEnergy > 0.25) && this.canReactToMusic()) return ON_ONES;
     return this.mode === 'sleep' ? ASLEEP : ON_TWOS;
   }
 
   loop(now) {
     requestAnimationFrame(this.loop);
     if (this.hidden) return;
-    if (now - this.lastDraw < this.interval() - 1) return;
+    if (now - this.lastDraw < this.interval() - 1) {
+      if (this.musicBeat || this.musicSpin || ((this.musicEnergy > 0.01 || Math.abs(this.musicSway) > 0.01) && this.canReactToMusic())) {
+        this.place(now);
+      }
+      return;
+    }
     this.drawFrame(now);
     this.behave(now);
+  }
+
+  musicBlockReason() {
+    if (reducedMotion.matches) return 'reducedMotion';
+    if (this.mode !== 'idle') return `mode:${this.mode}`;
+    if (this.busy) return 'busy';
+    if (this.dragging) return 'dragging';
+    if (this.hidden) return 'hidden';
+    if (this.stowed) return 'stowed';
+    if (this.dormant) return 'dormant';
+    if (this.fullscreenPassive) return 'fullscreenPassive';
+    if (this.act) return `act:${this.act.player?.name || 'active'}`;
+    if (this.pointing) return 'pointing';
+    if (this.sky) return 'sky';
+    if (this.stance !== 'stand' && this.stance !== 'sit') return `stance:${this.stance}`;
+    if (this.canMusicReact) {
+      const ext = this.canMusicReact();
+      if (ext === false) return 'external';
+      if (typeof ext === 'string') return ext;
+    }
+    return null;
+  }
+
+  canReactToMusic() {
+    return this.musicPlaying && this.musicBlockReason() === null;
+  }
+
+  setMusicPlaying(playing) {
+    const next = Boolean(playing);
+    if (this.musicPlaying === next) return;
+    this.musicPlaying = next;
+    if (!next) {
+      this.musicEnergy = 0;
+      this.musicBands = { bass: 0, mid: 0, high: 0, vocal: 0 };
+      this.musicSway = 0;
+      this.musicTargetSway = 0;
+      this.musicStyle = 'chill';
+      this.musicSpin = null;
+      this._musicPhraseBeats = 0;
+      this._lastGrooveAt = 0;
+      this._lastBeatAt = 0;
+      if (this.musicBeat) this.musicBeat = null;
+      this.place();
+    }
+  }
+
+  setMusicLevel({ energy = 0, bassNorm = 0, midNorm = 0, highNorm = 0, vocalPulse = 0, beatIntervalMs = null } = {}) {
+    const follow = (cur, next, attack, release) => {
+      const clamped = clamp(Number(next) || 0, 0, 1);
+      const rate = clamped > cur ? attack : release;
+      const v = lerp(cur, clamped, rate);
+      return v < 0.008 ? 0 : v;
+    };
+    this.musicEnergy = follow(this.musicEnergy, energy, 0.25, 0.12);
+    this.musicBands.bass = follow(this.musicBands.bass, bassNorm, 0.32, 0.15);
+    this.musicBands.mid = follow(this.musicBands.mid, midNorm, 0.25, 0.14);
+    this.musicBands.high = follow(this.musicBands.high, highNorm, 0.25, 0.15);
+    this.musicBands.vocal = follow(this.musicBands.vocal, vocalPulse, 0.28, 0.16);
+    if (Number.isFinite(beatIntervalMs) && beatIntervalMs > 0) {
+      this.musicBeatInterval = clamp(beatIntervalMs, 320, 1100);
+    }
+  }
+
+  pickMusicStyle(meta = null) {
+    const bpm = this.musicBeatInterval > 0 ? 60000 / this.musicBeatInterval : 120;
+    const energy = Math.max(this.musicEnergy, Number(meta?.energy) || 0);
+    const vocal = Math.max(this.musicBands.vocal, Number(meta?.vocalPulse) || 0);
+    const fast = bpm >= 130 || vocal > 0.35;
+
+    if (!fast && energy < 0.38) {
+      return 'chill';
+    }
+    const hypeStyles = this.stance === 'sit'
+      ? ['rap_flow', 'pump_hop', 'cyber_groove']
+      : ['rap_flow', 'pump_hop', 'side_shuffle', 'cyber_groove'];
+    // Fast/vocal-heavy tracks (like rapid rap) favor rap_flow immediately when entering hype
+    if (this.musicStyle === 'chill' && (vocal > 0.32 || bpm >= 138)) {
+      this._musicStyleIdx = 0;
+      return 'rap_flow';
+    }
+    this._musicStyleIdx = (this._musicStyleIdx + 1) % hypeStyles.length;
+    return hypeStyles[this._musicStyleIdx];
+  }
+
+  pulseMusicBeat(intensity = 0.5, meta = null) {
+    if (!this.canReactToMusic()) return false;
+    const now = performance.now();
+    const clamped = clamp(Number(intensity) || 0, 0.2, 1);
+    if (Number.isFinite(meta?.beatIntervalMs) && meta.beatIntervalMs > 0) {
+      this.musicBeatInterval = clamp(meta.beatIntervalMs, 320, 1100);
+    }
+    const kind = meta?.kind || (clamped >= 0.78 ? 'drop' : 'kick');
+    this._musicBeatCount = (this._musicBeatCount + 1) % 2;
+    this._musicPhraseBeats += 1;
+    const dir = this._musicBeatCount === 0 ? 1 : -1;
+
+    // Hold each dance style for a full musical phrase (~16 beats) so transitions feel smooth, not chaotic
+    const bpm = this.musicBeatInterval > 0 ? 60000 / this.musicBeatInterval : 120;
+    if (
+      (this.musicStyle === 'chill' && (bpm >= 130 || this.musicEnergy >= 0.42 || clamped >= 0.65))
+      || this._musicPhraseBeats >= 16
+      || (kind === 'drop' && this._musicPhraseBeats >= 10)
+    ) {
+      this._musicPhraseBeats = 0;
+      this.musicStyle = this.pickMusicStyle(meta);
+    }
+
+    // Flip sway target on real beats (on very fast tracks, alternate every 2 beats = half-time groove!)
+    const halfTime = this.musicBeatInterval < 390;
+    if (!halfTime || this._musicBeatCount === 0 || this.musicTargetSway === 0) {
+      const swaySign = this.musicTargetSway > 0 ? -1 : (this.musicTargetSway < 0 ? 1 : dir);
+      this.musicTargetSway = swaySign * clamp(0.45 + clamped * 0.45, 0.45, 0.9);
+    }
+    this._lastBeatAt = now;
+    const duration = clamp(Math.round(this.musicBeatInterval * 0.62), 230, 380);
+    this.musicBeat = {
+      start: now,
+      duration,
+      intensity: clamped,
+      dir,
+      kind,
+    };
+
+    // Big drops on hype tracks: smooth dance spin + subtle cyberpunk pulse (well-spaced, never spammed)
+    if (kind === 'drop' && (bpm >= 122 || this.musicEnergy >= 0.55)) {
+      if (this.stance === 'stand' && !this.musicSpin && now - this._lastSpinAt >= 9000) {
+        this._lastSpinAt = now;
+        this.musicSpin = { start: now, duration: clamp(Math.round(this.musicBeatInterval * 1.15), 440, 620), dir };
+      }
+      if (now - this._lastDropFxAt >= 3200) {
+        this._lastDropFxAt = now;
+        const h = this.head();
+        this.fx?.musicPulse?.(h.x, h.y, clamped);
+      }
+    }
+
+    const noteCooldown = clamp(Math.round(this.musicBeatInterval * 3), 1200, 2200);
+    if (clamped > 0.45 && now - this._lastMusicNoteAt >= noteCooldown) {
+      this._lastMusicNoteAt = now;
+      const h = this.head();
+      this.fx?.musicNote?.(h.x, h.top + 8 * this.scale);
+    }
+    this.place(now);
+    return true;
+  }
+
+  musicBeatOffset(now = performance.now()) {
+    const zero = {
+      dx: 0, bob: 0, sx: 1, sy: 1, tilt: 0, head: 0, mane: 0, hair: 0,
+      armL: 0, armR: 0, longL: 0, longR: 0, sit: 0, kickL: 0, kickR: 0, echo: [0, 0],
+    };
+    if (!this.canReactToMusic()) {
+      this.musicBeat = null;
+      this.musicSpin = null;
+      this.musicSway = 0;
+      this.musicTargetSway = 0;
+      this._lastGrooveAt = 0;
+      return zero;
+    }
+
+    let dx = 0;
+    let bob = 0;
+    let sx = 1;
+    let sy = 1;
+    let tilt = 0;
+    let head = 0;
+    let mane = 0;
+    let hair = 0;
+    let armL = 0;
+    let armR = 0;
+    let longL = 0;
+    let longR = 0;
+    let sit = 0;
+    let kickL = 0;
+    let kickR = 0;
+    let echoX = 0;
+    let echoY = 0;
+
+    // 1. Tempo-matched sway driven by REAL beat alternations + live frequency bands
+    if (this._lastGrooveAt > 0) {
+      const dt = clamp((now - this._lastGrooveAt) / 1000, 0, 0.08);
+      const quietBreakMs = Math.max(1100, this.musicBeatInterval * 2.2);
+      if (this._lastBeatAt > 0 && now - this._lastBeatAt > quietBreakMs) {
+        this.musicTargetSway *= Math.exp(-3.5 * dt);
+        if (Math.abs(this.musicTargetSway) < 0.02) this.musicTargetSway = 0;
+      }
+      const swaySpeed = clamp(1900 / this.musicBeatInterval, 2.8, 6.0);
+      this.musicSway += (this.musicTargetSway - this.musicSway) * (1 - Math.exp(-swaySpeed * dt));
+      if (Math.abs(this.musicSway) < 0.005 && this.musicTargetSway === 0) this.musicSway = 0;
+    }
+    this._lastGrooveAt = now;
+
+    const { bass, mid, high, vocal } = this.musicBands;
+    const sway = this.musicSway;
+    const style = this.musicStyle;
+    const sitting = this.stance === 'sit';
+
+    // Base pattern motion driven by live bands & beat sway
+    if (sway !== 0 || bass > 0 || mid > 0 || high > 0 || vocal > 0) {
+      if (style === 'chill') {
+        bob += (sitting ? -3.5 : -6) * bass;
+        tilt += sway * 4.5;
+        head += sway * 0.14;
+        hair += -sway * 4.2 + high * 2.5 * (sway >= 0 ? 1 : -1);
+        mane += bass * 0.10 + high * 0.06;
+        if (sitting) {
+          kickL += Math.max(0, sway) * 0.22;
+          kickR += Math.max(0, -sway) * 0.22;
+        } else {
+          armL += Math.max(0, sway) * 0.24;
+          armR += Math.max(0, -sway) * 0.24;
+        }
+      } else if (style === 'rap_flow') {
+        // Smooth vocal-driven rap nods + groovy alternating hand throws (no twitchy shaking)
+        const rapNod = vocal * 0.10 * (sway >= 0 ? 1 : -1);
+        bob += (sitting ? -4 : -7) * Math.max(bass, vocal * 0.6);
+        tilt += sway * 5.2;
+        head += sway * 0.14 + rapNod;
+        hair += -sway * 5.0 - vocal * 2.5 * (sway >= 0 ? 1 : -1);
+        mane += bass * 0.14 + vocal * 0.12;
+        if (sitting) {
+          kickL += Math.max(0, sway) * 0.30 + vocal * 0.08;
+          kickR += Math.max(0, -sway) * 0.30 + vocal * 0.08;
+          armL += (0.20 + Math.max(0, sway) * 0.38 + vocal * 0.14);
+          armR += (0.20 + Math.max(0, -sway) * 0.38 + vocal * 0.14);
+        } else {
+          sit += 0.08 * bass;
+          armL += Math.max(0, sway) * 0.56 + vocal * 0.18;
+          armR += Math.max(0, -sway) * 0.56 + vocal * 0.18;
+          longL += Math.max(0, sway) * 0.08 * vocal;
+          longR += Math.max(0, -sway) * 0.08 * vocal;
+          kickL += Math.max(0, sway) * 0.14;
+          kickR += Math.max(0, -sway) * 0.14;
+        }
+      } else if (style === 'pump_hop') {
+        // Double-arm hype pump + bouncy knees
+        bob += (sitting ? -5 : -11) * bass;
+        tilt += sway * 5.5;
+        head += sway * 0.16;
+        hair += -sway * 5.5;
+        mane += bass * 0.24 + high * 0.12;
+        if (sitting) {
+          kickL += Math.max(0, sway) * 0.42;
+          kickR += Math.max(0, -sway) * 0.42;
+          armL += 0.45 + bass * 0.45;
+          armR += 0.45 + bass * 0.45;
+        } else {
+          sit += 0.13 * (1 - Math.abs(sway)) * bass;
+          armL += 0.36 + bass * 0.56 + Math.max(0, sway) * 0.22;
+          armR += 0.36 + bass * 0.56 + Math.max(0, -sway) * 0.22;
+          longL += bass * 0.10;
+          longR += bass * 0.10;
+        }
+      } else if (style === 'side_shuffle') {
+        // Horizontal rhythmic side-step shuffle + alternating leg kicks + swinging arms!
+        if (!sitting) dx += sway * 16 * Math.max(0.45, this.musicEnergy);
+        bob += (sitting ? -4 : -9) * Math.max(bass, Math.abs(sway) * 0.65);
+        tilt += -sway * 6.5; // counter-lean for funky shuffle look!
+        head += sway * 0.20;
+        hair += -sway * 7.5;
+        mane += bass * 0.18 + high * 0.10;
+        kickL += Math.max(0, sway) * 0.34;
+        kickR += Math.max(0, -sway) * 0.34;
+        armL += Math.max(0, -sway) * 0.64 + mid * 0.20;
+        armR += Math.max(0, sway) * 0.64 + mid * 0.20;
+      } else {
+        // cyber_groove: sharp shoulder pops + neon afterimages
+        bob += (sitting ? -5 : -10) * bass;
+        tilt += sway * 7.0;
+        head += sway * 0.20;
+        hair += -sway * 6.0 + high * 4.5 * (sway >= 0 ? 1 : -1);
+        mane += bass * 0.24 + high * 0.16;
+        if (sitting) {
+          kickL += Math.max(0, sway) * 0.36;
+          kickR += Math.max(0, -sway) * 0.36;
+        } else {
+          armL += Math.max(0, sway) * 0.78 + mid * 0.22;
+          armR += Math.max(0, -sway) * 0.78 + mid * 0.22;
+          kickL += Math.max(0, sway) * 0.20;
+          kickR += Math.max(0, -sway) * 0.20;
+        }
+        echoX += sway * 9 * Math.max(bass, vocal);
+        echoY += -2 * bass;
+      }
+    }
+
+    // 2. Crisp beat impact bounce (adapts to kick vs snare vs drop & scales with song tempo)
+    const b = this.musicBeat;
+    if (b) {
+      // Clamp negative elapsed time: rAF timestamps can precede performance.now() by a few ms.
+      const u = Math.max(0, (now - b.start) / b.duration);
+      if (u >= 1) {
+        this.musicBeat = null;
+      } else {
+        const attack = 0.18;
+        const env = u < attack ? ease.out(u / attack) : Math.pow(1 - (u - attack) / (1 - attack), 2);
+        const k = b.intensity * env;
+        if (k) {
+          const isDrop = b.kind === 'drop';
+          const isSnare = b.kind === 'snare';
+          const jumpAmp = sitting
+            ? (isDrop ? -9 : -6)
+            : (isDrop ? -20 : style === 'pump_hop' ? -17 : -13);
+          bob += jumpAmp * k;
+          // Crouch anticipation right at onset, stretch at apex on big hops!
+          if (!sitting && u < 0.28) {
+            sx *= 1 + (isDrop ? 0.10 : 0.065) * k;
+            sy *= 1 - (isDrop ? 0.11 : 0.075) * k;
+            sit += (isDrop ? 0.14 : 0.08) * k;
+          } else if (!sitting && (isDrop || style === 'pump_hop')) {
+            sx *= 1 - 0.045 * k;
+            sy *= 1 + 0.06 * k;
+          } else {
+            sx *= 1 + 0.055 * k;
+            sy *= 1 - 0.065 * k;
+          }
+          tilt += b.dir * (isSnare ? 4.2 : 3.2) * k;
+          head += b.dir * (isSnare ? 0.12 : 0.08) * k;
+          mane += (isDrop ? 0.28 : 0.18) * k;
+          if (!sitting) {
+            if (isDrop) {
+              armL += 0.72 * k;
+              armR += 0.72 * k;
+              longL += 0.12 * k;
+              longR += 0.12 * k;
+            } else {
+              armL += (b.dir > 0 ? 0.48 : 0.12) * k;
+              armR += (b.dir < 0 ? 0.48 : 0.12) * k;
+            }
+          } else if (isDrop) {
+            armL += 0.52 * k;
+            armR += 0.52 * k;
+          }
+          if (isDrop || style === 'cyber_groove' || (isSnare && b.intensity > 0.6)) {
+            echoX += b.dir * (isDrop ? 16 : 10) * k;
+            echoY += (isDrop ? -5 : -2) * k;
+          }
+        }
+      }
+    }
+
+    // 3. Flashy procedural dance spin on massive drops (purely visual, instant yield if interrupted)
+    const sp = this.musicSpin;
+    if (sp && !sitting) {
+      const su = Math.max(0, (now - sp.start) / sp.duration);
+      if (su >= 1) {
+        this.musicSpin = null;
+      } else {
+        const spinWave = Math.cos(su * Math.PI * 2); // 1 -> -1 -> 1 full 360° visual spin!
+        const lift = Math.sin(su * Math.PI);
+        sx *= Math.abs(spinWave) < 0.18 ? (spinWave >= 0 ? 0.18 : -0.18) : spinWave;
+        bob += -20 * lift;
+        mane += 0.30 * lift;
+        armL += 0.55 * lift;
+        armR += 0.55 * lift;
+        echoX += sp.dir * 16 * lift;
+      }
+    }
+
+    return {
+      dx: dx || 0,
+      bob: bob || 0,
+      sx,
+      sy,
+      tilt,
+      head,
+      mane,
+      hair,
+      armL,
+      armR,
+      longL,
+      longR,
+      sit,
+      kickL,
+      kickR,
+      echo: [echoX, echoY],
+    };
   }
 
   drawFrame(now = performance.now()) {
@@ -756,7 +1174,7 @@ export class Capri {
     this.syncAnglePose();
     this.animate(now);
     this.sprite.draw(this.p);
-    this.place();
+    this.place(now);
   }
 
   // Pick the drawing: the stance's cycle underneath, the current act on top.
@@ -790,28 +1208,35 @@ export class Capri {
       Object.assign(pose, { head: 0.12, mane: -0.1, kickL: 0.03, kickR: 0.03, armL: -0.45, armR: -0.45 }); // dozing on the ledge
     }
 
-    p.head = pose.head;
-    p.mane = pose.mane;
-    p.hair = pose.hair;
-    p.armL = pose.armL;
-    p.armR = pose.armR;
-    p.longL = pose.longL;
-    p.longR = pose.longR;
-    p.kickL = pose.kickL;
-    p.kickR = pose.kickR;
+    const beat = (this.musicBeat || this.musicSpin || this.musicEnergy > 0 || Math.abs(this.musicSway) > 0.01)
+      ? this.musicBeatOffset(now)
+      : null;
+    p.head = pose.head + (beat?.head || 0);
+    p.mane = pose.mane + (beat?.mane || 0);
+    p.hair = pose.hair + (beat?.hair || 0);
+    p.armL = pose.armL + (beat?.armL || 0);
+    p.armR = pose.armR + (beat?.armR || 0);
+    p.longL = pose.longL + (beat?.longL || 0);
+    p.longR = pose.longR + (beat?.longR || 0);
+    p.kickL = pose.kickL + (beat?.kickL || 0);
+    p.kickR = pose.kickR + (beat?.kickR || 0);
     p.smear = pose.smear;
-    p.echo = pose.echo;
+    p.echo = (beat && (beat.echo[0] || beat.echo[1]))
+      ? [pose.echo[0] + beat.echo[0], pose.echo[1] + beat.echo[1]]
+      : pose.echo;
     if (pose.sit !== undefined) {
       p.sit = pose.sit;
     } else if (this.stance !== 'sit') {
-      p.sit = 0;
+      p.sit = beat?.sit || 0;
     }
     if (!this.act && this.stance === 'fall' && (Math.abs(this.vx) > 50 || Math.abs(this.vy) > 100)) {
       p.smear = [-clamp(this.vx * 0.015, -18, 18), -clamp(this.vy * 0.015, -24, 24)];
       p.echo = [-clamp(this.vx * 0.008, -12, 12), -clamp(this.vy * 0.008, -14, 14)];
     }
-    // on a ledge she stays seated: no lifting off it, no sinking through it
-    const bob = this.stance === 'sit' ? clamp(pose.bob, -3, 2) : pose.bob;
+    // on a ledge she stays seated: no lifting off it, no sinking through it;
+    // custom characters stand grounded on the taskbar instead of hovering above it.
+    const groundedCustom = this.isCustomSkin() && this.stance === 'stand' && !this.act && Math.abs(this.pos.y - this.floor) < 8;
+    const bob = this.stance === 'sit' ? clamp(pose.bob, -3, 2) : (groundedCustom ? 0 : pose.bob);
     this.bob = this.dragging ? 0 : bob;
     if ((this.act || this.stance !== 'fall') && !this.dragging) {
       this.tilt = pose.tilt;
@@ -1044,6 +1469,7 @@ export class Capri {
     }
     const next = new Player(name, { dir, reach });
     if (!force && this.act && this.act.player.priority > next.priority) return Promise.resolve();
+    this.musicBeat = null;
     this.endAct(false);
     return new Promise((done) => {
       this.act = { player: next, done };
@@ -1121,6 +1547,10 @@ export class Capri {
     if (this.mode === mode) return;
     const prev = this.mode;
     this.mode = mode;
+    if (mode !== 'idle' && this.musicBeat) {
+      this.musicBeat = null;
+      this.place();
+    }
     if (mode === 'sleep') this.sleptAt = now;
     this.onMode?.(mode, prev);
     if (this.stance === 'stand') this.base = this.restBase();
@@ -2267,6 +2697,14 @@ export class Capri {
     this.edgeHits = 0;
     this.p.smear = [0, 0];
     this.p.echo = [0, 0];
+    if (stance === 'sit' && perch) {
+      const win = this.perchWin(perch.id);
+      if (win) {
+        const dx = clamp(perch.dx, 35, Math.max(35, win.w - 35));
+        perch = { ...perch, dx };
+        this.pos = this.seat(win, dx);
+      }
+    }
     this.setStance(stance, { perch });
     const s = this.scale;
     if (stance === 'sit') {
@@ -2966,8 +3404,13 @@ export class Capri {
 
     if (reducedMotion.matches) {
       this.pos.x = clampedTargetX;
-      if (win) this.settleLanded('sit', { id: win.id, dx: clamp(clampedTargetX - win.x, 40, win.w - 40) });
-      else this.settleLanded('stand', null);
+      if (win) {
+        const dx = clamp(clampedTargetX - win.x, 40, Math.max(40, win.w - 40));
+        this.pos = this.seat(win, dx);
+        this.settleLanded('sit', { id: win.id, dx });
+      } else {
+        this.settleLanded('stand', null);
+      }
       onDone?.();
       return true;
     }
@@ -3035,12 +3478,14 @@ export class Capri {
     const maxX = this.view.w - (40 * s + 15);
     const { targetX, speed, win, climbOnWall, onDone } = this.walkState;
 
+    let liveWin = null;
     if (win) {
-      const liveWin = this.perchWin(win.id);
+      liveWin = this.perchWin(win.id);
       if (!liveWin || !this.canSit(liveWin) || this.covered(liveWin, this.pos.x)) {
         this.loseBalanceAndFall({ reason: 'ledge_lost_during_walk' });
         return;
       }
+      this.walkState.win = liveWin;
       this.pos.y = this.ledgeStand(liveWin, this.pos.x - liveWin.x).y;
     } else {
       this.pos.y = this.floor;
@@ -3068,9 +3513,10 @@ export class Capri {
         return;
       }
 
-      if (win) {
-        const dx = clamp(this.pos.x - win.x, 40, win.w - 40);
-        this.settleLanded('sit', { id: win.id, dx });
+      if (liveWin) {
+        const dx = clamp(this.pos.x - liveWin.x, 40, Math.max(40, liveWin.w - 40));
+        this.pos = this.seat(liveWin, dx);
+        this.settleLanded('sit', { id: liveWin.id, dx });
       } else {
         this.settleLanded('stand', null);
       }
@@ -3080,7 +3526,7 @@ export class Capri {
 
     this.pos.x += Math.sign(dist) * stepDist;
 
-    if (!win) {
+    if (!liveWin) {
       if (this.pos.x <= minX && dist < 0) {
         this.pos.x = minX;
         const doneCb = onDone;
@@ -3105,18 +3551,20 @@ export class Capri {
         return;
       }
     } else {
-      const minWinX = win.x + 35;
-      const maxWinX = win.x + win.w - 35;
+      const minWinX = liveWin.x + 35;
+      const maxWinX = liveWin.x + liveWin.w - 35;
       if (this.pos.x <= minWinX && dist < 0) {
-        this.pos.x = minWinX;
+        const dx = 35;
         this.walkState = null;
-        this.settleLanded('sit', { id: win.id, dx: 35 });
+        this.pos = this.seat(liveWin, dx);
+        this.settleLanded('sit', { id: liveWin.id, dx });
         onDone?.();
         return;
       } else if (this.pos.x >= maxWinX && dist > 0) {
-        this.pos.x = maxWinX;
+        const dx = Math.max(35, liveWin.w - 35);
         this.walkState = null;
-        this.settleLanded('sit', { id: win.id, dx: win.w - 35 });
+        this.pos = this.seat(liveWin, dx);
+        this.settleLanded('sit', { id: liveWin.id, dx });
         onDone?.();
         return;
       }
@@ -3374,6 +3822,7 @@ export class Capri {
         const dx = e.clientX - down.x, dy = e.clientY - down.y;
         if (!this.dragging && Math.hypot(dx, dy) > 5 && !this.busy) {
           this.dragging = true;
+          this.musicBeat = null;
           if (this.upside) {
             // flip back upright under the pointer
             down.pos = { x: down.pos.x, y: down.y + (SPRITE.feet.y - SPRITE.head.y) * this.scale };

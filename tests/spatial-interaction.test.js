@@ -236,6 +236,32 @@ test('Pet Physics & Navigation: perching, smooth follow, fast-drag/resize fall, 
   }
   assert.ok(Math.abs(capri.pos.x - targetSeatX) < 1.5, 'converges smoothly onto moved window ledge');
 
+  // 2b. Walking along a window ledge stands on top while walking, then re-seats hips on the ledge when stopping
+  const walkStarted = capri.walkLedge(winTopMovedGently, { dx: 200 });
+  assert.equal(walkStarted, true, 'walkLedge starts walking along the window top edge');
+  assert.equal(capri.stance, 'walk');
+  let walkNow = capri.walkState.lastTime;
+  walkNow += 30;
+  capri.updateWalk(walkNow);
+  assert.equal(capri.stance, 'walk', 'still walking mid-ledge');
+  assert.equal(
+    capri.pos.y,
+    capri.ledgeStand(winTopMovedGently, capri.pos.x - winTopMovedGently.x).y,
+    'feet rest on window top edge while walking',
+  );
+  for (let i = 0; i < 120 && capri.stance === 'walk'; i++) {
+    walkNow += 30;
+    capri.updateWalk(walkNow);
+  }
+  assert.equal(capri.stance, 'sit', 'returns to sit stance after stopping on window ledge');
+  assert.equal(capri.attachedWindowId, 101, 'remains attached to window after ledge walk');
+  const expectedSeat = capri.seat(winTopMovedGently, capri.perch.dx);
+  assert.equal(
+    capri.pos.y,
+    expectedSeat.y,
+    're-seats hips onto window edge instead of sitting in mid-air',
+  );
+
   // 3. Fast drag (+420px yank in single tick): loses balance, detaches, and falls onto lower window!
   const winTopYanked = { ...winTopMovedGently, x: 760, y: 272 };
   capri.setWindows({ fg: 101, fullscreen: false, activeWindow: winTopYanked, wins: [winTopYanked, winLower] });

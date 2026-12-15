@@ -391,6 +391,30 @@ export class FxLayer {
     this.add({ type: 'glyph', life: rand(900, 1400), x: x + rand(-40, 40), y, text: pick(GLYPHS), drift: rand(-12, 12) });
   }
 
+  musicNote(x, y) {
+    this.add({
+      type: 'musicNote',
+      life: rand(1150, 1500),
+      x: x + rand(-28, 28),
+      y: y + rand(-10, 6),
+      text: Math.random() < 0.5 ? '♪' : '♫',
+      drift: rand(-20, 20),
+      swayAmp: rand(5, 10),
+      swayPhase: rand(0, Math.PI * 2),
+      color: Math.random() < 0.65 ? COLORS.green : COLORS.red,
+      size: Math.round(rand(18, 24)),
+    });
+  }
+
+  musicPulse(x, y, intensity = 0.8) {
+    this.ripple(x, y, {
+      color: Math.random() < 0.5 ? COLORS.green : COLORS.red,
+      radius: 26 + intensity * 24,
+      life: 320,
+    });
+    this.burst(x, y, { count: 5, power: 0.35 + intensity * 0.25, spread: 34 });
+  }
+
   // One shard coming loose from the mane and floating away, slowly, outward and up.
   drift(x, y, angle) {
     const speed = rand(16, 34);
@@ -1835,6 +1859,20 @@ export class FxLayer {
         ctx.fillStyle = COLORS.violet;
         ctx.fillText(it.text, x - 1, y + 1);
         ctx.fillStyle = COLORS.green;
+        ctx.fillText(it.text, x, y);
+        ctx.restore();
+        break;
+      }
+      case 'musicNote': {
+        ctx.save();
+        ctx.font = `700 ${it.size || 16}px "Chakra Petch", "Segoe UI", sans-serif`;
+        ctx.globalAlpha = t < 0.14 ? t / 0.14 : Math.max(0, 1 - (t - 0.14) / 0.86);
+        const y = Math.round(it.y - t * 52);
+        const sway = Math.sin(t * Math.PI * 2.2 + (it.swayPhase || 0)) * (it.swayAmp || 6);
+        const x = Math.round(it.x + it.drift * t + sway);
+        ctx.fillStyle = COLORS.violet;
+        ctx.fillText(it.text, x - 1.5, y + 1.5);
+        ctx.fillStyle = it.color || COLORS.green;
         ctx.fillText(it.text, x, y);
         ctx.restore();
         break;
