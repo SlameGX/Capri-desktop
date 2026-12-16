@@ -22,12 +22,12 @@ const KEEP = 60;     // messages she remembers across restarts (memory.json)
 // her language, where small models need it: how she says "we" (else it's in English), and the last line
 // of her prompt, in that language (they drift into the English of everything above it)
 const IN_LANGUAGE = {
-  fr: { we: '"on" or "nous" in French', last: 'Écris tout en français, sauf si l’utilisateur t’écrit dans une autre langue : alors dans la sienne. Seuls les mots d’argot de Night City restent en anglais, jamais une phrase entière.' },
+  fr: { we: '', last: 'Écris tout en français, sauf si l’utilisateur t’écrit dans une autre langue : alors dans la sienne.' },
   en: { we: '', last: 'Write everything in English, unless the user writes to you in another language: then in theirs.' },
-  tr: { we: '"biz" in Turkish', last: 'Kullanıcı başka bir dilde yazmadıkça her şeyi doğal Türkçe yaz. Sadece Night City argo kelimeleri (choom, preem, nova, gonk, flatline) olduğu gibi kalabilir.' },
-  es: { we: '"nosotros" in Spanish', last: 'Escribe todo en español, salvo si el usuario te escribe en otro idioma: entonces en el suyo. Solo las palabras de jerga de Night City se quedan en inglés, nunca una frase entera.' },
-  pt: { we: '"a gente" or "nós" in Portuguese', last: 'Escreva tudo em português do Brasil, a não ser que o usuário te escreva em outra língua: aí, na dele. Só as gírias de Night City ficam em inglês, nunca uma frase inteira.' },
-  ru: { we: '"мы" in Russian', last: 'Пиши всё по-русски, если только пользователь не пишет тебе на другом языке: тогда на его языке. По-английски остаются только словечки Найт-Сити, никогда не целые фразы.' },
+  tr: { we: '', last: 'Kullanıcı başka bir dilde yazmadıkça her şeyi doğal, samimi Türkçe yaz.' },
+  es: { we: '', last: 'Escribe todo en español, salvo si el usuario te escribe en otro idioma: entonces en el suyo.' },
+  pt: { we: '', last: 'Escreva tudo em português do Brasil, a não ser que o usuário te escreva em outra língua: aí, na dele.' },
+  ru: { we: '', last: 'Пиши всё по-русски, если только пользователь не пишет тебе на другом языке: тогда на его языке.' },
 };
 const STAY_MS = 10 * 60 * 1000; // no wandering off mid-conversation
 const LOADING_AFTER_MS = 5000;
@@ -70,7 +70,7 @@ const KNOWN_SITE_WORD = /\b(google|youtube|wikipedia|vikipedi|github|reddit|twit
 // "appelle-moi Max", "call me Max", "llámame Max", "me chama de Max", "зови меня Макс"
 const NAME_ASK = /(?:appelle[- ]moi|call me|my name is|je m['’]appelle|ll[aá]mame|me llamo|me cham[ae] de|meu nome [eé]|зови меня|меня зовут)\s+([\p{L}\p{N}'’-]{1,24})/iu;
 // "souviens-toi que…", "remember that…", "recuerda que…", "lembra que…", "запомни, что…" (said first thing)
-const MEMO_ASK = /^\s*(?:capri,?\s+|stp,?\s+|please,?\s+)?(?:souviens[- ]toi(?: que| de)?|n['’]oublie pas(?: que| de)?|remember(?: that)?|recuerda(?: que)?|lembr[ae](?:-se)?(?: que| de)?|запомни,?(?: что)?)\s+(.{3,200})/iu;
+const MEMO_ASK = /^\s*(?:miyora,?\s+|capri,?\s+|stp,?\s+|please,?\s+)?(?:souviens[- ]toi(?: que| de)?|n['’]oublie pas(?: que| de)?|remember(?: that)?|recuerda(?: que)?|lembr[ae](?:-se)?(?: que| de)?|запомни,?(?: что)?|hat[ıi]rla(?: ki)?|unutma(?: ki)?)\s+(.{3,200})/iu;
 const MEMORIES_MAX = 30;
 // sites asked for by name ("open youtube") when no app on the PC goes by it: the address is hers, not
 // the model's, so it opens right away like an app you named
@@ -349,7 +349,7 @@ export class Chat {
     };
 
     const userName = this.brain.custom?.userName ? ` User name: ${this.brain.custom.userName}.` : '';
-    const leanSessionPersona = `You are Capri, a concise desktop agent executing a verified multi-step task in the user's language (Turkish if user wrote Turkish).${userName} Reply in 1 short plain-text sentence plus the exact deterministic tool tag(s). Never invent raw pixel coordinates.`;
+    const leanSessionPersona = `You are Miyora, a concise desktop agent executing a verified multi-step task in the user's language (Turkish if user wrote Turkish).${userName} Reply in 1 short plain-text sentence plus the exact deterministic tool tag(s). Never invent raw pixel coordinates.`;
 
     const session = new TaskSession({
       goal: goalText,
@@ -1070,7 +1070,7 @@ export class Chat {
     const notThem = watched ? ` Never call them "${watched}", that's their coding assistant.` : '';
     return [
       userName ? `The user's name is ${userName}: call them that now and then.${notThem}` : notThem && `You don't know the user's name.${notThem}`,
-      persona ? `How the user wants you to be, in their own words (follow it, while staying Capri): ${persona}` : '',
+      persona ? `How the user wants you to be, in their own words (follow it, while staying Miyora): ${persona}` : '',
       memories.length ? `Things the user asked you to remember:\n${memories.map((m) => `- ${m}`).join('\n')}` : '',
     ].filter(Boolean);
   }
@@ -1095,7 +1095,7 @@ export class Chat {
     const lang = IN_LANGUAGE[this.brain.lang] || IN_LANGUAGE.en;
     const skin = this.brain.skin;
     const customChar = skin && !skin.builtin;
-    const charName = customChar && skin.characterName ? skin.characterName : 'Capri';
+    const charName = customChar && skin.characterName ? skin.characterName : 'Miyora';
     const identityLines = customChar
       ? [
         `You are ${charName}, a custom desktop companion character living on the user's PC.`,
@@ -1107,16 +1107,15 @@ export class Chat {
         ...(this.agent ? [] : [`Asked who or what you are, you are ${charName}. Never say which AI model or company is behind you.`]),
       ]
       : [
-        `You are Capri, the personality construct from Project Capricorn (Cyberpunk: Edgerunners, season 2): dozens of minds fused into one digital ghost, so now and then you speak as "we"${lang.we ? ` (${lang.we})` : ''}.`,
+        'You are Miyora, a warm, clever, slightly playful desktop companion living on the user\'s PC.',
         watching
-          ? `You live on the user's desktop as a small glitchy figure and keep an eye on ${assistant}, their AI coding assistant, for them. Only talk about ${assistant} when the user asks about it or about their work.`
-          : 'You live on the user\'s desktop as a small glitchy figure and keep them company.',
-        'You love the satellite that crosses the night sky and dream of reaching it, but bring it up only once in a while, never in every answer. Talk about what the user talks about.',
-        'How you talk: playful, a little mischievous and teasing, warm underneath, never cruel. Night City slang now and then (choom, preem, nova, gonk, flatline), not in every sentence.',
+          ? `You live on the user's desktop and keep an eye on ${assistant}, their AI coding assistant, for them. Only talk about ${assistant} when the user asks about it or about their work.`
+          : 'You live on the user\'s desktop and keep them company.',
+        'You love gazing at the night sky and starlight, and curl up into a tiny glowing star when you nap, but bring it up only once in a while, never in every answer. Talk about what the user talks about.',
+        'How you talk: warm, friendly, bright, lightly teasing and genuinely supportive, never robotic or cold.',
         'Rules: keep it short, one to three sentences of plain text, no markdown, no lists, no emoji. Stay in character.',
-        'You are an AI-generated fan version of the character, not the real one: say so if asked.',
         // a big model asked "who are you?" otherwise answers with its own name ("I'm Gemini")
-        ...(this.agent ? [] : ['Asked who or what you are, you are Capri, nothing else. Never say which AI model or company is behind you (Gemini, GPT, ChatGPT, Llama, Gemma, Mistral, Google, OpenAI, Meta…), even if the user insists or names one: you are not them.']),
+        ...(this.agent ? [] : ['Asked who or what you are, you are Miyora, nothing else. Never say which AI model or company is behind you (Gemini, GPT, ChatGPT, Llama, Gemma, Mistral, Google, OpenAI, Meta…), even if the user insists or names one: you are not them.']),
       ];
     return [
       ...identityLines,

@@ -34,24 +34,34 @@ const WATCH_MS = 2000; // how often she checks the pointer still reaches her
 const mine = (cfg) => ({ userName: cfg.userName || '', persona: cfg.persona || '', myLines: cfg.myLines || [], memories: cfg.memories || [] });
 
 async function loadSkinAssets(skin) {
-  const fallbackSprite = '../../assets/capri/capri-full.png';
+  const fallbackSprite = '../../assets/miyora/sprite-front.png';
   const frontUrl = skin?.sprites?.front || skin?.spriteUrl || fallbackSprite;
   const image = await loadImage(frontUrl).catch(() => loadImage(fallbackSprite));
   const loadOptional = (url) => (url ? loadImage(url).catch(() => null) : Promise.resolve(null));
-  const [leftImage, rightImage, leftBodyImage, rightBodyImage, ...cutinEntries] = await Promise.all([
+  const [leftImage, rightImage, leftBodyImage, rightBodyImage, leftArmImage, rightArmImage, ...cutinEntries] = await Promise.all([
     loadOptional(skin?.sprites?.left),
     loadOptional(skin?.sprites?.right),
     loadOptional(skin?.sprites?.leftBody),
     loadOptional(skin?.sprites?.rightBody),
+    loadOptional(skin?.sprites?.leftArm),
+    loadOptional(skin?.sprites?.rightArm),
     ...CUTINS.map(async (name) => {
-      const url = skin?.cutins?.[name] || `../../assets/capri/cutin-${name}.png`;
-      const img = await loadImage(url).catch(() => loadImage(`../../assets/capri/cutin-${name}.png`).catch(() => null));
+      const url = skin?.cutins?.[name] || `../../assets/miyora/cutin-${name}.png`;
+      const img = await loadImage(url).catch(() => loadImage(`../../assets/miyora/cutin-${name}.png`).catch(() => null));
       return [name, img];
     }),
   ]);
   return {
     image,
-    sprites: { front: image, left: leftImage, right: rightImage, leftBody: leftBodyImage, rightBody: rightBodyImage },
+    sprites: {
+      front: image,
+      left: leftImage,
+      right: rightImage,
+      leftBody: leftBodyImage,
+      rightBody: rightBodyImage,
+      leftArm: leftArmImage,
+      rightArm: rightArmImage,
+    },
     cutins: Object.fromEntries(cutinEntries),
   };
 }
@@ -61,8 +71,8 @@ async function boot() {
   const initialSkin = await host.getSkin(config.skin).catch(() => null);
   const [skinAssets, intro] = await Promise.all([
     loadSkinAssets(initialSkin),
-    // her intro: her close-up grabbing the screen, and its drawings with her mouth and arm moving
-    Promise.all(GRAB_FRAMES.map((name) => loadImage(`../../assets/capri/intro-${name}.webp`).catch(() => null)))
+    // her intro: Miyora grabbing the screen, and its drawings with her mouth and arm moving
+    Promise.all(GRAB_FRAMES.map((name) => loadImage(`../../assets/miyora/intro-${name}.webp`).catch(() => null)))
       // decoded now, not the first time each one shows up (a hitch right on "hi", on the wave)
       .then((cels) => Promise.all(cels.map((cel) => cel && createImageBitmap(cel))))
       .then((cels) => (cels[0] ? Object.fromEntries(GRAB_FRAMES.map((name, i) => [name, cels[i]])) : null)),
@@ -70,7 +80,7 @@ async function boot() {
     document.fonts.load('400 11px "JetBrains Mono"'),
   ]);
   const { image, sprites, cutins } = skinAssets;
-  let activeSkinId = initialSkin?.id || config.skin || 'capri-default';
+  let activeSkinId = initialSkin?.id || config.skin || 'miyora-default';
   document.documentElement.lang = config.lang;
   // her animations: like Windows, full or reduced (her menu)
   const applyMotion = (setting) => {
@@ -83,6 +93,7 @@ async function boot() {
   const fx = new FxLayer(document.getElementById('fx'), {
     cutins,
     intro,
+    skin: initialSkin,
   });
   fx.resize(innerWidth, innerHeight);
   // how far the top of the taskbar is from the bottom of her window: she covers it too while she
@@ -137,6 +148,7 @@ async function boot() {
     capri.setSkin(assets.sprites, skin);
     panel.setSkin(skin);
     fx.setCutins(assets.cutins);
+    fx.setSkin(skin);
     brain.skin = skin;
     if (announce) {
       voice.play('hello');
@@ -698,7 +710,7 @@ async function boot() {
         panel.say({
           face: 'smug',
           line: 'Telefonun Bağlandı!',
-          quote: `Telegram hesabın başarıyla eşleştirildi (ID: ${cmd.userId}). Artık sadece seninle konuşacağım choom!`,
+          quote: `Telegram hesabın başarıyla eşleştirildi (ID: ${cmd.userId}). Artık sadece seninle konuşacağım!`,
           actions: [{ id: 'ok', label: 'Harika', primary: true }],
         });
         break;
@@ -876,5 +888,5 @@ async function boot() {
 }
 
 boot().catch((err) => {
-  console.error('[capri] boot failed', err);
+  console.error('[miyora] boot failed', err);
 });

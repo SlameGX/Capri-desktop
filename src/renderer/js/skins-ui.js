@@ -1,5 +1,5 @@
 // Character & Skin Studio renderer controller.
-import { JOINT_DEFS, defaultAngleRig, jointsForAngle, mirrorAngleRig, normalizeAngleRig, normalizeRig } from './rig.js';
+import { defaultAngleRig, jointsForAngle, mirrorAngleRig, normalizeAngleRig, normalizeRig } from './rig.js';
 import { detectRigFromImage } from './autorig.js';
 import { SpriteRenderer } from './sprite.js';
 import { NEUTRAL, Player } from './acting.js';
@@ -7,18 +7,19 @@ import { NEUTRAL, Player } from './acting.js';
 const host = window.host;
 
 let allSkins = [];
-let activeSkinId = 'capri-default';
+let activeSkinId = 'miyora-default';
 let currentFilter = 'all';
 
-// Creator / Editor form state
+// Studio / Editor state
 let editingSkinId = null;
+let editorStep = 'media'; // 'media' | 'rig' | 'style'
 let selectedSpritePath = '';
 let selectedLeftPath = '';
 let selectedRightPath = '';
 let selectedLeftBodyPath = '';
 let selectedRightBodyPath = '';
 let selectedFacePath = '';
-let previewSprites = { front: '', left: '', right: '', leftBody: '', rightBody: '', face: '' };
+let previewSprites = { front: '', left: '', right: '', leftBody: '', rightBody: '', leftArm: '', rightArm: '', face: '' };
 let clearAngleFlags = { left: false, right: false, leftBody: false, rightBody: false, face: false };
 let previewAngle = 'all'; // 'all' | 'front' | 'left' | 'right'
 let sideWizardStep = 'arms'; // 'arms' | 'body' | 'merge'
@@ -26,6 +27,7 @@ let sideWizardStep = 'arms'; // 'arms' | 'body' | 'merge'
 // Rig Editor & Live WebGL Tester state
 const MIN_ZOOM = 1;
 const MAX_ZOOM = 6;
+const DEFAULT_RIM_HEX = '#f0b94a';
 let rigData = { front: null, left: null, right: null };
 let pinsEnabled = false;
 let selectedJointKey = 'neck';
@@ -54,8 +56,19 @@ function showToast(msg) {
 }
 
 function rimArrToHex(rim) {
-  if (!Array.isArray(rim) || rim.length !== 3) return '#7b3dff';
+  if (!Array.isArray(rim) || rim.length !== 3) return DEFAULT_RIM_HEX;
   return '#' + rim.map((c) => Math.max(0, Math.min(255, Math.round(c * 255))).toString(16).padStart(2, '0')).join('');
+}
+
+function suggestNameFromFile(fileName) {
+  const base = String(fileName || '')
+    .replace(/\.[^.]+$/, '')
+    .replace(/(?:^|[-_\s])(sprite|front|left|right|character|char|idle|pose|v\d+)(?=$|[-_\s])/gi, ' ')
+    .replace(/[-_]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (!base) return '';
+  return base.slice(0, 40).replace(/\b\w/g, (m) => m.toUpperCase());
 }
 
 function skinAngles(skin) {
@@ -66,9 +79,11 @@ function skinAngles(skin) {
     right: sp.right || '',
     leftBody: sp.leftBody || '',
     rightBody: sp.rightBody || '',
+    leftArm: sp.leftArm || '',
+    rightArm: sp.rightArm || '',
   };
 }
-// Approximate CSS preview filter so hue-shifted & raw shader skins look distinct on cards too.
+
 function previewFilterFor(skin) {
   const sh = skin?.shader || {};
   const parts = [];
@@ -81,7 +96,7 @@ function previewFilterFor(skin) {
   }
   if (Array.isArray(sh.rim) && sh.rim.length === 3) {
     const [r, g, b] = sh.rim.map((c) => Math.round(c * 255));
-    parts.push(`drop-shadow(-3px 3px 0 rgb(${r},${g},${b}))`);
+    parts.push(`drop-shadow(-2px 2px 0 rgb(${r},${g},${b}))`);
   }
   return parts.join(' ');
 }
@@ -100,42 +115,86 @@ function switchTab(name) {
   }
 }
 
+function setEditorStep(step) {
+  editorStep = step;
+  for (const btn of $$('.step-tab')) {
+    const on = btn.dataset.step === step;
+    btn.classList.toggle('is-active', on);
+    btn.setAttribute('aria-selected', String(on));
+  }
+  for (const panel of $$('.step-panel')) {
+    const on = panel.id === `step-${step}`;
+    panel.hidden = !on;
+    panel.classList.toggle('is-active', on);
+  }
+  if (step === 'rig' && $('#f-rig').value === 'rigged' && previewSprites.front) {
+    if (previewAngle === 'all') setAngleTab('front');
+    if (!pinsEnabled && activeTestAnim === 'stop') {
+      pinsEnabled = true;
+    }
+  }
+  updateCreatorPreview();
+}
+
 function renderActiveBanner() {
   const skin = allSkins.find((s) => s.id === activeSkinId) || allSkins[0];
   if (!skin) return;
   const spriteImg = $('#active-sprite');
-  spriteImg.src = skin.previewUrl || skin.spriteUrl;
-  spriteImg.style.filter = previewFilterFor(skin);
-  $('#active-portrait').src = skin.portraitUrl || skin.spriteUrl;
-  $('#active-badge').textContent = skin.badge || skin.category.toUpperCase();
-  $('#active-rig').textContent = `RIG: ${String(skin.rigMode || 'capri').toUpperCase()}`;
-  $('#active-name').textContent = skin.name;
-  $('#active-desc').textContent = skin.description || '';
+  if (spriteImg) {
+    spriteImg.src = skin.previewUrl || skin.spriteUrl;
+    spriteImg.style.filter = previewFilterFor(skin);
+  }
+  const portraitSrc = skin.portraitUrl || skin.spriteUrl;
+  if ($('#active-portrait')) $('#active-portrait').src = portraitSrc;
+  if ($('#active-badge')) $('#active-badge').textContent = skin.badge || skin.category.toUpperCase();
+  if ($('#active-rig')) $('#active-rig').textContent = `RIG: ${String(skin.rigMode || 'rigged').toUpperCase()}`;
+  if ($('#active-name')) $('#active-name').textContent = skin.name;
+  if ($('#active-desc')) $('#active-desc').textContent = skin.description || '';
+
+  if ($('#active-pill-img')) $('#active-pill-img').src = portraitSrc;
+  if ($('#active-pill-name')) $('#active-pill-name').textContent = skin.characterName || skin.name;
 }
 
 function updateCounts() {
+  const prevCount = allSkins.filter((s) => s.category === 'previous').length;
   $('#count-all').textContent = String(allSkins.length);
-  $('#count-previous').textContent = String(allSkins.filter((s) => s.category === 'previous').length);
+  $('#count-previous').textContent = String(prevCount);
   $('#count-variant').textContent = String(allSkins.filter((s) => s.category === 'variant').length);
   $('#count-custom').textContent = String(allSkins.filter((s) => s.category === 'custom').length);
+  const prevBtn = $('#filter-previous');
+  if (prevBtn) prevBtn.hidden = prevCount === 0;
+  if (prevCount === 0 && currentFilter === 'previous') {
+    currentFilter = 'all';
+    for (const b of $$('.filter-btn')) b.classList.toggle('is-active', b.dataset.filter === 'all');
+  }
 }
 
 function createSkinCard(skin) {
   const isSelected = skin.id === activeSkinId;
   const card = document.createElement('article');
   card.className = isSelected ? 'skin-card is-selected' : 'skin-card';
+  if (skin.accent && /^#[0-9a-f]{6}$/i.test(skin.accent)) {
+    card.style.setProperty('--card-accent', skin.accent);
+  }
 
   const visual = document.createElement('div');
   visual.className = 'skin-card__visual';
 
   const badge = document.createElement('span');
   badge.className = `pill skin-card__badge ${
-    skin.category === 'current' ? 'pill--green'
-      : skin.category === 'previous' ? 'pill--amber'
-        : skin.category === 'custom' ? 'pill--violet'
-          : 'pill--red'
+    skin.category === 'current' ? 'pill--success'
+      : skin.category === 'previous' ? 'pill--bronze'
+        : skin.category === 'custom' ? 'pill--sky'
+          : 'pill--gold'
   }`;
-  badge.textContent = skin.badge || skin.category.toUpperCase();
+  if (skin.accent && /^#[0-9a-f]{6}$/i.test(skin.accent)) {
+    const dot = document.createElement('span');
+    dot.className = 'skin-card__swatch';
+    dot.style.background = skin.accent;
+    dot.setAttribute('aria-hidden', 'true');
+    badge.append(dot);
+  }
+  badge.append(document.createTextNode(skin.badge || skin.category.toUpperCase()));
   visual.append(badge);
 
   const sprite = document.createElement('img');
@@ -183,15 +242,6 @@ function createSkinCard(skin) {
 
   card.append(visual);
 
-  if (skin.stripPreviewUrl) {
-    const strip = document.createElement('img');
-    strip.className = 'skin-card__strip';
-    strip.src = skin.stripPreviewUrl;
-    strip.title = 'Arşivlenmiş v0.3 köşe intro şeridi (intro-face.webp)';
-    strip.alt = 'v0.3 intro strip';
-    card.append(strip);
-  }
-
   const body = document.createElement('div');
   body.className = 'skin-card__body';
 
@@ -206,7 +256,7 @@ function createSkinCard(skin) {
   const meta = document.createElement('div');
   meta.className = 'skin-card__meta';
   const leftMeta = document.createElement('span');
-  leftMeta.textContent = `RIG: ${String(skin.rigMode || 'capri').toUpperCase()}`;
+  leftMeta.textContent = `RIG: ${String(skin.rigMode || 'rigged').toUpperCase()}`;
   const rightMeta = document.createElement('span');
   rightMeta.textContent = skin.commit && skin.commit !== 'theme' && skin.commit !== 'custom'
     ? `git:${skin.commit}`
@@ -218,8 +268,8 @@ function createSkinCard(skin) {
 
   const selectBtn = document.createElement('button');
   selectBtn.type = 'button';
-  selectBtn.className = isSelected ? 'btn btn--green' : 'btn btn--primary';
-  selectBtn.textContent = isSelected ? '✓ Aktif Skin' : 'Seç ve Uygula';
+  selectBtn.className = isSelected ? 'btn btn--success btn--small' : 'btn btn--primary btn--small';
+  selectBtn.textContent = isSelected ? 'Aktif' : 'Uygula';
   selectBtn.disabled = isSelected;
   selectBtn.addEventListener('click', () => selectSkin(skin.id));
   actions.append(selectBtn);
@@ -228,8 +278,8 @@ function createSkinCard(skin) {
     const editBtn = document.createElement('button');
     editBtn.type = 'button';
     editBtn.className = 'btn btn--small';
-    editBtn.textContent = '✎ Düzenle';
-    editBtn.title = 'Açıları ve ayarları düzenle';
+    editBtn.textContent = 'Düzenle';
+    editBtn.title = 'Görselleri, rig ve ayarları düzenle';
     editBtn.addEventListener('click', () => startEditSkin(skin));
     actions.append(editBtn);
 
@@ -254,32 +304,33 @@ function renderSections() {
   const sections = [
     {
       key: 'current',
-      title: 'Güncel Varsayılan',
-      sub: 'Güncel v0.4.3 Capri',
+      title: 'Varsayılan Karakter',
+      sub: 'Miyora v1.0 tam rig sürümü',
       items: allSkins.filter((s) => s.category === 'current'),
-    },
-    {
-      key: 'previous',
-      title: 'Önceki Skinler (Git Sürüm Geçmişi)',
-      sub: 'v0.1.0 ilk kesim, ham palet, v0.2 retro portreler ve v0.3 köşe introsu',
-      items: allSkins.filter((s) => s.category === 'previous'),
-    },
-    {
-      key: 'variant',
-      title: 'Cyberpunk Tema Varyantları',
-      sub: 'Anında renk & dış çizgi değiştiren yerleşik temalar',
-      items: allSkins.filter((s) => s.category === 'variant'),
     },
     {
       key: 'custom',
       title: 'Özel Karakterlerim',
-      sub: 'Senin eklediğin özel PNG karakterler ve skin paketleri',
+      sub: 'Senin oluşturduğun karakter paketleri',
       items: allSkins.filter((s) => s.category === 'custom'),
+    },
+    {
+      key: 'variant',
+      title: 'Miyora Renk & Tema Skinleri',
+      sub: 'Farklı saç, göz ve kıyafet renk paletleri',
+      items: allSkins.filter((s) => s.category === 'variant'),
+    },
+    {
+      key: 'previous',
+      title: 'Arşiv Skinler',
+      sub: 'Önceki sürümler',
+      items: allSkins.filter((s) => s.category === 'previous'),
     },
   ];
 
   for (const sec of sections) {
     if (currentFilter !== 'all' && currentFilter !== sec.key) continue;
+    if (sec.items.length === 0 && sec.key !== 'custom') continue;
 
     const wrap = document.createElement('section');
     wrap.className = 'skin-section';
@@ -299,20 +350,18 @@ function renderSections() {
       const empty = document.createElement('div');
       empty.className = 'empty-custom';
       const p = document.createElement('p');
-      p.textContent = 'Henüz özel bir karakter eklemedin. Kendi şeffaf PNG karakterini saniyeler içinde ekleyebilirsin!';
+      p.textContent = 'Henüz özel bir karakter eklemedin. Şeffaf bir PNG sürükleyip bırakarak hemen oluşturabilirsin.';
       const addBtn = document.createElement('button');
       addBtn.type = 'button';
-      addBtn.className = 'btn btn--primary';
-      addBtn.textContent = '＋ Yeni Karakter Ekle';
-      addBtn.addEventListener('click', () => switchTab('create'));
+      addBtn.className = 'btn btn--primary btn--small';
+      addBtn.textContent = '+ Yeni Karakter';
+      addBtn.addEventListener('click', () => openNewCreator());
       empty.append(p, addBtn);
       wrap.append(empty);
-    } else if (sec.items.length > 0) {
+    } else {
       const grid = document.createElement('div');
       grid.className = 'skin-grid';
-      for (const skin of sec.items) {
-        grid.append(createSkinCard(skin));
-      }
+      for (const skin of sec.items) grid.append(createSkinCard(skin));
       wrap.append(grid);
     }
 
@@ -326,14 +375,14 @@ async function selectSkin(skinId) {
   renderActiveBanner();
   renderSections();
   const chosen = allSkins.find((s) => s.id === skinId);
-  showToast(`✓ Aktif karakter değiştirildi: ${chosen?.name || skinId}`);
+  showToast(`Aktif karakter: ${chosen?.name || skinId}`);
 }
 
 async function deleteSkin(skin) {
   if (!window.confirm(`"${skin.name}" özel karakterini silmek istediğine emin misin?`)) return;
   const res = await host.deleteSkin(skin.id);
   if (!res?.ok) {
-    showToast(`Hata: ${res?.error || 'Silinemedi'}`);
+    showToast(`Silinemedi: ${res?.error || 'Bilinmeyen hata'}`);
     return;
   }
   if (editingSkinId === skin.id) resetCreatorForm();
@@ -348,16 +397,17 @@ async function refresh() {
     host.skinsDir(),
   ]);
   allSkins = list || [];
-  activeSkinId = cfg?.skin || 'capri-default';
+  activeSkinId = cfg?.skin || 'miyora-default';
   if ($('#skins-dir-path')) $('#skins-dir-path').textContent = dir || '';
   updateCounts();
   renderActiveBanner();
   renderSections();
 }
 
-function setRigStatus(msg, isError = false) {
+function setRigStatus(msg, isError = false, sticky = false) {
   const el = $('#rig-status');
   if (!el) return;
+  clearTimeout(setRigStatus._t);
   if (!msg) {
     el.hidden = true;
     return;
@@ -365,6 +415,9 @@ function setRigStatus(msg, isError = false) {
   el.textContent = msg;
   el.classList.toggle('is-error', isError);
   el.hidden = false;
+  if (!sticky && !isError) {
+    setRigStatus._t = setTimeout(() => { el.hidden = true; }, 4500);
+  }
 }
 
 function loadImg(src) {
@@ -516,10 +569,52 @@ function activeJointDefs(angle = activeRigAngle()) {
   return defs;
 }
 
+function syncRigModeUI(mode) {
+  const sel = $('#f-rig');
+  if (sel && sel.value !== mode) sel.value = mode;
+  for (const card of $$('.mode-card')) {
+    card.classList.toggle('is-active', card.dataset.rigMode === mode);
+  }
+  const badge = $('#rig-mode-badge');
+  if (badge) {
+    badge.textContent = mode === 'rigged'
+      ? 'İskelet Rig'
+      : mode === 'custom'
+        ? 'Esnek Salınım'
+        : mode === 'classic'
+          ? 'Klasik Kesim'
+          : 'Eski Tam Rig';
+  }
+  const panel = $('#rig-controls-panel');
+  if (panel) panel.hidden = mode !== 'rigged';
+  const legacy = $('#legacy-rig-details');
+  if (legacy && (mode === 'classic' || mode === 'capri')) legacy.open = true;
+}
+
+async function setRigMode(mode, { autoDetect = false } = {}) {
+  syncRigModeUI(mode);
+  if (mode === 'rigged') {
+    if (previewSprites.front) {
+      if (previewAngle === 'all') setAngleTab('front');
+      if (autoDetect && !rigData.front) {
+        const img = await loadImg(previewSprites.front).catch(() => null);
+        if (img) {
+          rigData.front = detectRigFromImage(img, 'front');
+          setRigStatus('Silüetten başlangıç eklemleri otomatik yerleştirildi.');
+        }
+      }
+      pinsEnabled = true;
+    }
+  } else {
+    pinsEnabled = false;
+  }
+  updateCreatorPreview();
+}
+
 function updateSideWizardUI() {
   const wizard = $('#side-layer-wizard');
   if (!wizard) return;
-  const show = isSideAngle(previewAngle);
+  const show = isSideAngle(previewAngle) && $('#f-rig').value === 'rigged';
   wizard.hidden = !show;
   if (!show) return;
 
@@ -541,26 +636,26 @@ function updateSideWizardUI() {
   const nextBtn = $('#btn-side-next');
 
   if (sideWizardStep === 'arms') {
-    descEl.textContent = `Adım 1/3 (${sideLabel}): Kollar olan (T-Pose) yan görseli seç; omuz, dirsek, el ve kol kalınlıklarını ayarla.`;
+    descEl.textContent = `${sideLabel} kol görselini seçip omuz, dirsek ve el pinlerini yerleştir.`;
     pickBtn.hidden = false;
-    pickBtn.textContent = previewSprites[angle] ? `🖼️ ${sideLabel} T-Pose Değiştir…` : `🖼️ ${sideLabel} T-Pose Seç…`;
+    pickBtn.textContent = previewSprites[angle] ? `${sideLabel} Görseli Değiştir` : `${sideLabel} Görseli Seç`;
     clearBodyBtn.hidden = true;
-    nextBtn.textContent = 'Sonraki: Kolsuz Gövde →';
+    nextBtn.textContent = '2. Kolsuz Gövde →';
   } else if (sideWizardStep === 'body') {
     descEl.textContent = hasBody
-      ? `Adım 2/3 (${sideLabel}): Kolsuz görsel yüklü. Yüz, boyun, kalça, diz ve ayak bileğini ayarla.`
-      : `Adım 2/3 (${sideLabel}): Kolların altındaki göğüs/omzun görünmesi için kolsuz yan görseli yükle.`;
+      ? 'Kolsuz gövde yüklü. Kafa, boyun, kalça, diz ve ayak bileğini ayarla.'
+      : 'Kolların altındaki göğüs/omuz için opsiyonel kolsuz yan görsel ekleyebilirsin.';
     pickBtn.hidden = false;
-    pickBtn.textContent = hasBody ? '🦴 Kolsuz Görseli Değiştir…' : '🦴 Kolsuz Görsel Seç…';
+    pickBtn.textContent = hasBody ? 'Kolsuz Görseli Değiştir' : 'Kolsuz Görsel Seç';
     clearBodyBtn.hidden = !hasBody;
-    nextBtn.textContent = 'Sonraki: Birleştir ✓';
+    nextBtn.textContent = '3. Birleştir →';
   } else {
     descEl.textContent = hasBody
-      ? `Adım 3/3 (${sideLabel}): Kolsuz gövde + kollar birleştirildi! Animasyonlarla test edebilirsin.`
-      : `Adım 3/3 (${sideLabel}): Ön izleme aktif. Daha temiz göğüs/omuz için 2. adıma kolsuz gövde ekleyebilirsin.`;
+      ? 'Kolsuz gövde ve kollar birleştirildi. Yukarıdan animasyonlarla test edebilirsin.'
+      : 'Önizleme aktif. Daha temiz omuz geçişi için 2. adıma kolsuz gövde ekleyebilirsin.';
     pickBtn.hidden = true;
     clearBodyBtn.hidden = true;
-    nextBtn.textContent = '← Adım 1: Kollar';
+    nextBtn.textContent = '← 1. Kollar';
   }
 }
 
@@ -574,7 +669,7 @@ function setSideWizardStep(step) {
       : 'neck';
     updateCreatorPreview();
   } else if (step === 'merge') {
-    if ($('#f-rig').value === 'custom') $('#f-rig').value = 'rigged';
+    if ($('#f-rig').value === 'custom') syncRigModeUI('rigged');
     updateCreatorPreview();
     startRigTest(activeTestAnim !== 'stop' ? activeTestAnim : 'stand');
   }
@@ -648,40 +743,33 @@ function renderRigOverlay() {
   const toggleBtn = $('#btn-toggle-pins');
   if (!svg) return;
 
+  const isRigged = $('#f-rig').value === 'rigged';
   const layer = activeStageLayer(previewAngle);
-  const canShowPins = pinsEnabled && previewAngle !== 'all' && Boolean(layer.directUrl || layer.mirrorUrl) && activeTestAnim === 'stop';
-  // SVGElement does not implement HTMLElement.hidden, so toggle the HTML attribute directly.
+  const canShowPins = editorStep === 'rig' && isRigged && pinsEnabled && previewAngle !== 'all' && Boolean(layer.directUrl || layer.mirrorUrl) && activeTestAnim === 'stop';
   svg.toggleAttribute('hidden', !canShowPins);
-  pinBar.hidden = !canShowPins;
-  toggleBtn?.classList.toggle('is-toggled', pinsEnabled && previewAngle !== 'all');
+  if (pinBar) pinBar.hidden = !canShowPins;
+  toggleBtn?.classList.toggle('is-toggled', canShowPins);
 
   const isSideArmOnly = isSideAngle(previewAngle) && sideWizardStep === 'arms';
   const isSideBodyOnly = isSideAngle(previewAngle) && sideWizardStep === 'body';
 
   const mirrorBtn = $('#btn-mirror-rig');
   if (mirrorBtn) {
-    const showMirror = canShowPins && isSideAngle(previewAngle);
+    const showMirror = isRigged && isSideAngle(previewAngle);
     mirrorBtn.hidden = !showMirror;
     if (showMirror) {
-      mirrorBtn.textContent = previewAngle === 'left' ? '⇄ Sağdan Aynala' : '⇄ Soldan Aynala';
+      mirrorBtn.textContent = previewAngle === 'left' ? 'Sağdan Aynala' : 'Soldan Aynala';
     }
   }
   const tposeWrap = $('#rig-tpose-wrap');
   const tposeBtn = $('#btn-rig-tpose');
-  if (tposeWrap) {
-    tposeWrap.hidden = !canShowPins || isSideBodyOnly;
-  }
-  const radiiRow = $('.rig-radii-row');
-  if (radiiRow) {
-    radiiRow.hidden = isSideBodyOnly;
-  }
-
-  if (!canShowPins) {
-    tposeBtn?.classList.toggle('is-toggled', Boolean(rigData[activeRigAngle()]?.tPose));
-    return;
-  }
+  if (tposeWrap) tposeWrap.hidden = isSideBodyOnly;
 
   const angle = activeRigAngle();
+  tposeBtn?.classList.toggle('is-toggled', Boolean(rigData[angle]?.tPose));
+
+  if (!canShowPins) return;
+
   const rig = ensureAngleRig(angle);
   const tposeCheck = $('#f-tpose');
   if (tposeCheck) tposeCheck.checked = Boolean(rig.tPose);
@@ -712,7 +800,6 @@ function renderRigOverlay() {
   const showLeft = angle === 'front' || angle === 'left';
   const showRight = angle === 'front' || angle === 'right';
 
-  // Tapered arm coverage guides (separate radius at shoulder, elbow, and hand)
   const addTaperedSeg = (grp, a, b, rA, rB) => {
     const ax = a.x * vw;
     const ay = a.y * vh;
@@ -738,70 +825,68 @@ function renderRigOverlay() {
     }
   };
   const armGuide = (sh, el, ha, color) => {
-    const grp = svgEl('g', { fill: color, opacity: 0.18, 'pointer-events': 'none' });
+    const grp = svgEl('g', { fill: color, opacity: 0.16, 'pointer-events': 'none' });
     addTaperedSeg(grp, sh, el, shR, elR);
     addTaperedSeg(grp, el, ha, elR, haR);
     svg.append(grp);
   };
+
   const showArmGuides = !isSideBodyOnly;
   const showBodyGuides = !isSideArmOnly;
-  if (showArmGuides && showLeft) armGuide(rig.shoulderL, rig.elbowL, rig.handL, '#ff2152');
-  if (showArmGuides && showRight) armGuide(rig.shoulderR, rig.elbowR, rig.handR, '#ffb300');
+  if (showArmGuides && showLeft) armGuide(rig.shoulderL, rig.elbowL, rig.handL, '#ff5c7c');
+  if (showArmGuides && showRight) armGuide(rig.shoulderR, rig.elbowR, rig.handR, '#f0b94a');
 
-  // Skeleton guide lines
   const bone = (a, b, color, width = 1.05) => svg.append(svgEl('line', {
     x1: PX(a.x), y1: PY(a.y), x2: PX(b.x), y2: PY(b.y),
     stroke: color, 'stroke-width': (width * zScale).toFixed(2), 'stroke-linecap': 'round', opacity: 0.85,
     'pointer-events': 'none',
   }));
 
-  // Hip horizontal guide (and leg split vertical guide on front view only)
   if (showBodyGuides) {
     svg.append(svgEl('line', {
       x1: (0.08 * vw).toFixed(2), y1: PY(rig.hipY), x2: (0.92 * vw).toFixed(2), y2: PY(rig.hipY),
-      stroke: '#caa8ff', 'stroke-width': (0.9 * zScale).toFixed(2), 'stroke-dasharray': `${(2.5 * zScale).toFixed(2)} ${(2 * zScale).toFixed(2)}`, opacity: 0.9,
+      stroke: '#caa8ff', 'stroke-width': (0.85 * zScale).toFixed(2), 'stroke-dasharray': `${(2.5 * zScale).toFixed(2)} ${(2 * zScale).toFixed(2)}`, opacity: 0.85,
       'pointer-events': 'none',
     }));
   }
   if (angle === 'front') {
     svg.append(svgEl('line', {
       x1: PX(rig.legSplitX), y1: PY(rig.hipY), x2: PX(rig.legSplitX), y2: (0.96 * vh).toFixed(2),
-      stroke: '#9d75ff', 'stroke-width': (0.9 * zScale).toFixed(2), 'stroke-dasharray': `${(2 * zScale).toFixed(2)} ${(2 * zScale).toFixed(2)}`, opacity: 0.85,
+      stroke: '#9d75ff', 'stroke-width': (0.85 * zScale).toFixed(2), 'stroke-dasharray': `${(2 * zScale).toFixed(2)} ${(2 * zScale).toFixed(2)}`, opacity: 0.8,
       'pointer-events': 'none',
     }));
   }
 
-  if (showBodyGuides) bone(rig.face, rig.neck, '#36ff7a');
+  if (showBodyGuides) bone(rig.face, rig.neck, '#62d68d');
   if (angle === 'front') {
-    bone(rig.neck, { x: (rig.shoulderL.x + rig.shoulderR.x) * 0.5, y: (rig.shoulderL.y + rig.shoulderR.y) * 0.5 }, '#00e5ff');
-    bone(rig.shoulderL, rig.shoulderR, '#ffb300');
+    bone(rig.neck, { x: (rig.shoulderL.x + rig.shoulderR.x) * 0.5, y: (rig.shoulderL.y + rig.shoulderR.y) * 0.5 }, '#8bc2ff');
+    bone(rig.shoulderL, rig.shoulderR, '#f0b94a');
   } else if (angle === 'left') {
-    bone(rig.neck, rig.shoulderL, '#00e5ff');
+    bone(rig.neck, rig.shoulderL, '#8bc2ff');
   } else {
-    bone(rig.neck, rig.shoulderR, '#00e5ff');
+    bone(rig.neck, rig.shoulderR, '#8bc2ff');
   }
   if (showLeft) {
     if (showArmGuides) {
-      bone(rig.shoulderL, rig.elbowL, '#ff2152', 1.3);
-      bone(rig.elbowL, rig.handL, '#ff7096', 1.25);
+      bone(rig.shoulderL, rig.elbowL, '#ff5c7c', 1.3);
+      bone(rig.elbowL, rig.handL, '#ff8ca3', 1.2);
     }
     if (showBodyGuides) {
-      bone({ x: rig.kneeL.x, y: rig.hipY }, rig.kneeL, '#38bdf8', 1.25);
+      bone({ x: rig.kneeL.x, y: rig.hipY }, rig.kneeL, '#38bdf8', 1.2);
       bone(rig.kneeL, rig.ankleL, '#7dd3fc', 1.15);
     }
   }
   if (showRight) {
     if (showArmGuides) {
-      bone(rig.shoulderR, rig.elbowR, '#ffb300', 1.3);
-      bone(rig.elbowR, rig.handR, '#ffe066', 1.25);
+      bone(rig.shoulderR, rig.elbowR, '#f0b94a', 1.3);
+      bone(rig.elbowR, rig.handR, '#ffe08a', 1.2);
     }
     if (showBodyGuides) {
-      bone({ x: rig.kneeR.x, y: rig.hipY }, rig.kneeR, '#fb923c', 1.25);
+      bone({ x: rig.kneeR.x, y: rig.hipY }, rig.kneeR, '#fb923c', 1.2);
       bone(rig.kneeR, rig.ankleR, '#fdba74', 1.15);
     }
   }
 
-  // Draggable joint pins (only joints relevant to the active angle)
   for (const def of defs) {
     const cx = def.type === 'lineY' ? 0.88 * vw : def.type === 'lineX' ? rig.legSplitX * vw : rig[def.key].x * vw;
     const cy = def.type === 'lineY' ? rig.hipY * vh : def.type === 'lineX' ? Math.min(0.93 * vh, rig.hipY * vh + 10) : rig[def.key].y * vh;
@@ -835,7 +920,7 @@ function renderRigOverlay() {
       cy: cy.toFixed(2),
       r: ((isSel ? 2.4 : 1.85) * zScale).toFixed(2),
       fill: def.color,
-      stroke: '#120e1a',
+      stroke: '#121015',
       'stroke-width': (0.7 * zScale).toFixed(2),
       'pointer-events': 'none',
     }));
@@ -864,8 +949,21 @@ function applyJointCoord(angle, key, nx, ny) {
     const dy = haPt.y - shPt.y;
     if (Math.hypot(dx, dy) > 0.12 && Math.atan2(dy, dx) < 0.48) rig.tPose = true;
   }
-  if ($('#f-rig').value === 'custom') $('#f-rig').value = 'rigged';
+  if ($('#f-rig').value === 'custom') syncRigModeUI('rigged');
   renderRigOverlay();
+}
+
+function nudgeSelectedJoint(dx, dy) {
+  const angle = activeRigAngle();
+  const rig = ensureAngleRig(angle);
+  const key = selectedJointKey;
+  if (key === 'hipY') {
+    applyJointCoord(angle, key, 0.5, rig.hipY + dy);
+  } else if (key === 'legSplitX') {
+    applyJointCoord(angle, key, rig.legSplitX + dx, rig.hipY);
+  } else if (rig[key] && typeof rig[key] === 'object') {
+    applyJointCoord(angle, key, rig[key].x + dx, rig[key].y + dy);
+  }
 }
 
 function stopRigTest() {
@@ -882,11 +980,11 @@ function stopRigTest() {
 }
 
 function currentShaderForPreview() {
-  const hex = $('#f-rim').value || '#7b3dff';
+  const hex = $('#f-rim').value || DEFAULT_RIM_HEX;
   const clean = hex.replace('#', '');
   const rim = clean.length === 6
     ? [parseInt(clean.slice(0, 2), 16) / 255, parseInt(clean.slice(2, 4), 16) / 255, parseInt(clean.slice(4, 6), 16) / 255]
-    : [0.48, 0.24, 1.0];
+    : [0.94, 0.73, 0.29];
   return {
     hueShift: Number($('#f-hue').value) || 0,
     sparkle: Number($('#f-sparkle').value) || 0,
@@ -921,7 +1019,7 @@ async function startRigTest(anim) {
     : targetAngle;
   const srcUrl = previewSprites[effectiveAngle] || previewSprites.front;
   if (!srcUrl) {
-    setRigStatus('Önce bir sprite görseli seçmelisin.', true);
+    setRigStatus('Önizleme için önce bir ön görsel seç.', true);
     return;
   }
 
@@ -939,6 +1037,9 @@ async function startRigTest(anim) {
   const bodyKey = bodySpriteKey(effectiveAngle);
   const bodyUrl = bodyKey ? previewSprites[bodyKey] : '';
   const bodyImg = bodyUrl ? await loadImg(bodyUrl).catch(() => null) : null;
+  const armKey = effectiveAngle === 'left' ? 'leftArm' : effectiveAngle === 'right' ? 'rightArm' : '';
+  const armUrl = armKey ? previewSprites[armKey] : '';
+  const armImg = armUrl ? await loadImg(armUrl).catch(() => null) : null;
 
   const rigMode = $('#f-rig').value;
   const skinCfg = {
@@ -959,6 +1060,8 @@ async function startRigTest(anim) {
     right: effectiveAngle === 'right' ? img : null,
     leftBody: effectiveAngle === 'left' ? bodyImg : null,
     rightBody: effectiveAngle === 'right' ? bodyImg : null,
+    leftArm: effectiveAngle === 'left' ? armImg : null,
+    rightArm: effectiveAngle === 'right' ? armImg : null,
   };
 
   if (!previewRenderer) {
@@ -969,9 +1072,10 @@ async function startRigTest(anim) {
     previewRenderer.resize(0.5);
   }
   previewRenderer.setAngle(effectiveAngle);
+  updateStageHud();
   applyZoomTransform();
 
-  const loopAct = anim === 'walk' || anim === 'sit' ? anim : anim;
+  const loopAct = anim;
   const resolveFacing = isMirroredFallback ? -1 : 1;
   previewPlayer = new Player(loopAct, { dir: targetAngle === 'left' ? -1 : 1 });
 
@@ -1028,7 +1132,7 @@ async function applyTPoseRig() {
   const angle = activeRigAngle();
   if (isSideAngle(angle)) sideWizardStep = 'arms';
   pinsEnabled = true;
-  if ($('#f-rig').value === 'custom') $('#f-rig').value = 'rigged';
+  if ($('#f-rig').value === 'custom') syncRigModeUI('rigged');
 
   const rig = ensureAngleRig(angle);
   const defaultShY = angle === 'front' ? (rig.shoulderL.y + rig.shoulderR.y) * 0.5 : (angle === 'left' ? rig.shoulderL.y : rig.shoulderR.y);
@@ -1036,7 +1140,6 @@ async function applyTPoseRig() {
   let leftTipX = 0.11;
   let rightTipX = 0.89;
 
-  // Detect horizontal arm reach around shoulder height from the active sprite
   const spriteUrl = previewSprites[angle];
   if (spriteUrl) {
     const img = await loadImg(spriteUrl).catch(() => null);
@@ -1098,7 +1201,7 @@ async function applyTPoseRig() {
 
   updateCreatorPreview();
   const label = angle === 'front' ? 'Ön' : angle === 'left' ? 'Sol' : 'Sağ';
-  setRigStatus(`🧍 ${label} açı T-Pose olarak hizalandı. "Duruş" veya "Yürü" ile normal animasyonu test edebilirsin.`);
+  setRigStatus(`${label} açı T-Pose olarak hizalandı. Duruş veya Yürü ile test edebilirsin.`);
 }
 
 function mergeBodyJoints(angle, detected) {
@@ -1126,11 +1229,11 @@ async function runAutoRigSilhouette() {
     }
     const img = await loadImg(bodyUrl);
     mergeBodyJoints(previewAngle, detectRigFromImage(img, previewAngle));
-    $('#f-rig').value = 'rigged';
+    syncRigModeUI('rigged');
     pinsEnabled = true;
     stopRigTest();
     updateCreatorPreview();
-    setRigStatus('✓ Kolsuz gövdeden kafa, kalça, diz ve ayak bileği noktaları bulundu (kol pinlerin korundu).');
+    setRigStatus('Kolsuz gövdeden gövde/bacak noktaları bulundu (kol pinleri korundu).');
     return;
   }
 
@@ -1141,7 +1244,7 @@ async function runAutoRigSilhouette() {
       : (previewSprites[previewAngle] ? [previewAngle] : []);
 
   if (!targets.length) {
-    setRigStatus('Otomatik rig için önce en az bir açı görseli seç.', true);
+    setRigStatus('Otomatik rig için önce en az bir görsel seç.', true);
     return;
   }
 
@@ -1149,13 +1252,13 @@ async function runAutoRigSilhouette() {
     const img = await loadImg(previewSprites[angle]);
     rigData[angle] = detectRigFromImage(img, angle);
   }
-  $('#f-rig').value = 'rigged';
+  syncRigModeUI('rigged');
   if (previewAngle === 'all') setAngleTab('front');
   pinsEnabled = true;
   stopRigTest();
   updateCreatorPreview();
   const labels = targets.map((a) => (a === 'front' ? 'Ön' : a === 'left' ? 'Sol' : 'Sağ')).join(', ');
-  setRigStatus(`✓ Silüet analiziyle otomatik rig oluşturuldu (${labels}). Pinleri sürükleyerek ince ayar yapabilirsin.`);
+  setRigStatus(`Silüetten otomatik rig oluşturuldu (${labels}).`);
 }
 
 async function runAutoRigAI() {
@@ -1168,7 +1271,7 @@ async function runAutoRigAI() {
     }
     const btn = $('#btn-autorig-ai');
     btn.disabled = true;
-    setRigStatus('🤖 Kolsuz gövde AI ile analiz ediliyor…');
+    setRigStatus('Kolsuz gövde AI ile analiz ediliyor…', false, true);
     try {
       const img = await loadImg(bodyUrl);
       const res = await host.detectSkinPoseAI({ dataUrl: imageToResizedPngDataUrl(img, 512), angle: previewAngle });
@@ -1177,11 +1280,11 @@ async function runAutoRigAI() {
         return;
       }
       mergeBodyJoints(previewAngle, normalizeAngleRig(res.rig, previewAngle));
-      $('#f-rig').value = 'rigged';
+      syncRigModeUI('rigged');
       pinsEnabled = true;
       stopRigTest();
       updateCreatorPreview();
-      setRigStatus(`✓ Kolsuz gövde AI Tespiti tamamlandı (${res.provider} / ${res.model}). Kol pinlerin korundu.`);
+      setRigStatus(`Kolsuz gövde AI tespiti tamamlandı (${res.provider}).`);
     } finally {
       btn.disabled = false;
     }
@@ -1193,13 +1296,13 @@ async function runAutoRigAI() {
     : (previewSprites[previewAngle] ? [previewAngle] : []);
 
   if (!targets.length) {
-    setRigStatus('AI Pose Tespiti için önce en az bir açı görseli seç.', true);
+    setRigStatus('AI Pose Tespiti için önce bir görsel seç.', true);
     return;
   }
 
   const btn = $('#btn-autorig-ai');
   btn.disabled = true;
-  setRigStatus('🤖 AI Pose Tespiti çalışıyor, lütfen bekle…');
+  setRigStatus('AI Pose Tespiti çalışıyor…', false, true);
   try {
     let lastMeta = '';
     for (const angle of targets) {
@@ -1211,35 +1314,106 @@ async function runAutoRigAI() {
         return;
       }
       rigData[angle] = normalizeAngleRig(res.rig, angle);
-      lastMeta = `${res.provider} / ${res.model}`;
+      lastMeta = res.provider || 'AI';
     }
-    $('#f-rig').value = 'rigged';
+    syncRigModeUI('rigged');
     if (previewAngle === 'all') setAngleTab('front');
     pinsEnabled = true;
     stopRigTest();
     updateCreatorPreview();
     const labels = targets.map((a) => (a === 'front' ? 'Ön' : a === 'left' ? 'Sol' : 'Sağ')).join(', ');
-    setRigStatus(`✓ AI Pose Tespiti tamamlandı (${labels} · ${lastMeta}).`);
+    setRigStatus(`AI Pose Tespiti tamamlandı (${labels} · ${lastMeta}).`);
   } finally {
     btn.disabled = false;
   }
 }
 
-// ---------- Creator / Editor Preview ----------
+// ---------- Creator / Studio Preview & Slot Helpers ----------
 function computePreviewFilter() {
   const hue = Number($('#f-hue').value) || 0;
   const grade = Number($('#f-grade').value) || 0;
-  const rimHex = $('#f-rim').value || '#7b3dff';
+  const rimHex = $('#f-rim').value || DEFAULT_RIM_HEX;
   const filters = [];
   if (Math.abs(hue) > 0.001) filters.push(`hue-rotate(${Math.round(hue * 360)}deg)`);
   if (grade > 0.01) filters.push(`saturate(${(1 + grade * 0.35).toFixed(2)})`);
-  filters.push(`drop-shadow(-3px 3px 0 ${rimHex})`);
+  filters.push(`drop-shadow(-2px 2px 0 ${rimHex})`);
   return filters.join(' ');
 }
 
+function syncSwatches() {
+  const val = ($('#f-rim').value || '').toLowerCase();
+  for (const sw of $$('.swatch[data-rim]')) {
+    sw.classList.toggle('is-active', (sw.dataset.rim || '').toLowerCase() === val);
+  }
+}
+
+function updateStageHud() {
+  const showZoom = activeTestAnim !== 'stop' || (previewAngle !== 'all' && Boolean(activeStageLayer(previewAngle).directUrl || activeStageLayer(previewAngle).mirrorUrl));
+  const zoomBar = $('#preview-zoom-bar');
+  if (zoomBar) zoomBar.hidden = !showZoom;
+  const hint = $('#stage-hint');
+  if (hint) {
+    if (!showZoom) {
+      hint.textContent = 'Görselleri sürükleyip bırakabilir veya açıya tıklayabilirsin';
+    } else if (editorStep === 'rig' && pinsEnabled && activeTestAnim === 'stop' && $('#f-rig').value === 'rigged') {
+      hint.textContent = 'Pinleri sürükle · Tekerlek: Yakınlaştır · Sağ sürükle: Kaydır';
+    } else {
+      hint.textContent = 'Tekerlek: Yakınlaştır · Sürükle: Kaydır';
+    }
+  }
+}
+
+function updateReadiness() {
+  const el = $('#editor-readiness');
+  if (!el) return;
+  const hasName = Boolean($('#f-name').value.trim());
+  const hasFront = Boolean(previewSprites.front);
+  const count = (previewSprites.front ? 1 : 0) + (previewSprites.left ? 1 : 0) + (previewSprites.right ? 1 : 0);
+
+  if (hasName && hasFront) {
+    el.textContent = `Hazır · ${count}/3 açı`;
+    el.classList.add('is-ready');
+  } else if (!hasFront && !hasName) {
+    el.textContent = 'Ad ve ön görsel gerekli';
+    el.classList.remove('is-ready');
+  } else if (!hasFront) {
+    el.textContent = 'Ön görsel gerekli';
+    el.classList.remove('is-ready');
+  } else {
+    el.textContent = 'Karakter adı gerekli';
+    el.classList.remove('is-ready');
+  }
+}
+
+function updateSlotThumbs(filterCss) {
+  const { front, left, right, face } = previewSprites;
+
+  const setThumb = (imgId, emptyId, src, applyFilter = true) => {
+    const img = $(imgId);
+    const empty = $(emptyId);
+    if (!img || !empty) return;
+    if (src) {
+      img.src = src;
+      img.style.filter = applyFilter ? filterCss : '';
+      img.hidden = false;
+      empty.hidden = true;
+    } else {
+      img.hidden = true;
+      empty.hidden = false;
+    }
+  };
+
+  setThumb('#thumb-front', '#thumb-front-empty', front, true);
+  setThumb('#thumb-left', '#thumb-left-empty', left, true);
+  setThumb('#thumb-right', '#thumb-right-empty', right, true);
+  setThumb('#preview-face', '#preview-face-empty', face || front, false);
+
+  $('#btn-clear-left').hidden = !left;
+  $('#btn-clear-right').hidden = !right;
+  $('#btn-clear-face').hidden = !face;
+}
+
 function updateCreatorPreview() {
-  const name = $('#f-name').value.trim() || 'Yeni Karakter';
-  const rig = $('#f-rig').value;
   const hue = Number($('#f-hue').value) || 0;
   const sparkle = Number($('#f-sparkle').value) || 0;
   const grade = Number($('#f-grade').value) || 0;
@@ -1247,16 +1421,20 @@ function updateCreatorPreview() {
   $('#v-hue').textContent = `${Math.round(hue * 360)}°`;
   $('#v-sparkle').textContent = sparkle.toFixed(2);
   $('#v-grade').textContent = grade.toFixed(2);
-  $('#preview-name').textContent = $('#f-charname').value.trim() || name;
-  $('#preview-rig').textContent = `RIG: ${rig.toUpperCase()}`;
+  syncSwatches();
 
   const filterCss = computePreviewFilter();
-  const { front, left, right, face } = previewSprites;
+  const { front, left, right } = previewSprites;
 
-  const activeAngles = ['Ön', left ? 'Sol' : null, right ? 'Sağ' : null].filter(Boolean);
-  const count = (front ? 1 : 0) + (left ? 1 : 0) + (right ? 1 : 0);
-  $('#preview-angles-summary').textContent = `Açılar: ${front ? activeAngles.join(' · ') : 'Yok'} (${count}/3)`;
+  // Enable/disable animation buttons when no sprite is present
+  const hasAnySprite = Boolean(front || left || right);
+  for (const b of $$('.rig-test-btn')) {
+    if (b.dataset.anim !== 'stop') b.disabled = !hasAnySprite;
+  }
+
+  updateSlotThumbs(filterCss);
   updateSideWizardUI();
+  updateReadiness();
 
   if (activeTestAnim !== 'stop') {
     startRigTest(activeTestAnim);
@@ -1350,77 +1528,152 @@ function updateCreatorPreview() {
       viewportEl.hidden = true;
       placeholderEl.hidden = false;
       const angleLabel = previewAngle === 'left' ? 'Sol' : previewAngle === 'right' ? 'Sağ' : 'Ön';
+      $('#preview-placeholder-title').textContent = isBodyLayer ? `${angleLabel} Kolsuz Gövde Yükle` : `${angleLabel} Açı Görseli Yükle`;
       $('#preview-placeholder-text').textContent = isBodyLayer
-        ? `${angleLabel} açı için henüz kolsuz gövde görseli yüklenmedi (yukarıdan seçebilirsin).`
-        : `${angleLabel} açı görseli henüz seçilmedi.`;
+        ? 'Kolların altındaki gövde PNG dosyasını buraya bırak veya tıkla.'
+        : 'Şeffaf PNG veya WEBP dosyasını buraya bırak ya da tıkla.';
     }
   }
+
   renderRigOverlay();
+  updateStageHud();
+}
 
-  const faceImg = $('#preview-face');
-  const faceEmpty = $('#preview-face-empty');
-  const faceSrc = face || front;
-  if (faceSrc) {
-    faceImg.src = faceSrc;
-    faceImg.hidden = false;
-    faceEmpty.hidden = true;
-  } else {
-    faceImg.hidden = true;
-    faceEmpty.hidden = false;
+function applyPickedToSlot(slot, picked) {
+  if (!picked || !picked.filePath || !picked.dataUrl) return;
+  if (slot === 'front') {
+    selectedSpritePath = picked.filePath;
+    previewSprites.front = picked.dataUrl;
+    $('#f-sprite-label').textContent = picked.name;
+    $('#f-sprite-label').title = picked.filePath;
+    if (!$('#f-name').value.trim()) {
+      const guess = suggestNameFromFile(picked.name);
+      if (guess) $('#f-name').value = guess;
+    }
+  } else if (slot === 'left') {
+    selectedLeftPath = picked.filePath;
+    previewSprites.left = picked.dataUrl;
+    clearAngleFlags.left = false;
+    rigData.left = null;
+    $('#f-left-label').textContent = picked.name;
+    $('#f-left-label').title = picked.filePath;
+  } else if (slot === 'right') {
+    selectedRightPath = picked.filePath;
+    previewSprites.right = picked.dataUrl;
+    clearAngleFlags.right = false;
+    rigData.right = null;
+    $('#f-right-label').textContent = picked.name;
+    $('#f-right-label').title = picked.filePath;
+  } else if (slot === 'face') {
+    selectedFacePath = picked.filePath;
+    previewSprites.face = picked.dataUrl;
+    clearAngleFlags.face = false;
+    $('#f-face-label').textContent = picked.name;
+    $('#f-face-label').title = picked.filePath;
+  } else if (slot === 'leftBody') {
+    selectedLeftBodyPath = picked.filePath;
+    previewSprites.leftBody = picked.dataUrl;
+    clearAngleFlags.leftBody = false;
+    pinsEnabled = true;
+    stopRigTest();
+    setRigStatus('Sol kolsuz gövde yüklendi.');
+  } else if (slot === 'rightBody') {
+    selectedRightBodyPath = picked.filePath;
+    previewSprites.rightBody = picked.dataUrl;
+    clearAngleFlags.rightBody = false;
+    pinsEnabled = true;
+    stopRigTest();
+    setRigStatus('Sağ kolsuz gövde yüklendi.');
   }
+  $('#create-error').hidden = true;
+  updateCreatorPreview();
+}
 
-  $('#btn-clear-left').hidden = !previewSprites.left;
-  $('#btn-clear-right').hidden = !previewSprites.right;
-  $('#btn-clear-face').hidden = !previewSprites.face;
+async function pickImageForSlot(slot) {
+  const titles = {
+    front: 'Ön Açı Karakter Sprite Seç (PNG / WEBP)',
+    left: 'Sol Açı Karakter Sprite Seç (PNG / WEBP)',
+    right: 'Sağ Açı Karakter Sprite Seç (PNG / WEBP)',
+    face: 'Sohbet Portresi Seç (256×256 PNG)',
+    leftBody: 'Sol Kolsuz Gövde Sprite Seç (PNG / WEBP)',
+    rightBody: 'Sağ Kolsuz Gövde Sprite Seç (PNG / WEBP)',
+  };
+  const picked = await host.pickSkinImage(titles[slot] || 'Görsel Seç');
+  if (picked) applyPickedToSlot(slot, picked);
+}
+
+async function handleDroppedFiles(slot, files) {
+  const file = files && files[0];
+  if (!file) return;
+  const filePath = host.getFilePath?.(file) || file.path || '';
+  if (!filePath) {
+    showToast('Sürüklenen dosya yolu alınamadı, lütfen "Görsel Seç" kullanın.');
+    return;
+  }
+  const res = await host.readSkinImage(filePath);
+  if (!res?.ok) {
+    showToast(res?.error || 'Görsel yüklenemedi.');
+    return;
+  }
+  applyPickedToSlot(slot, res);
+  showToast(`Yüklendi: ${res.name}`);
 }
 
 function resetCreatorForm() {
   stopRigTest();
   editingSkinId = null;
   $('#create-form').reset();
+  $('#f-rim').value = DEFAULT_RIM_HEX;
   selectedSpritePath = '';
   selectedLeftPath = '';
   selectedRightPath = '';
   selectedLeftBodyPath = '';
   selectedRightBodyPath = '';
   selectedFacePath = '';
-  previewSprites = { front: '', left: '', right: '', leftBody: '', rightBody: '', face: '' };
+  previewSprites = { front: '', left: '', right: '', leftBody: '', rightBody: '', leftArm: '', rightArm: '', face: '' };
   clearAngleFlags = { left: false, right: false, leftBody: false, rightBody: false, face: false };
   rigData = { front: null, left: null, right: null };
   sideWizardStep = 'arms';
   pinsEnabled = false;
+  previewAngle = 'all';
+  for (const b of $$('.angle-tab')) b.classList.toggle('is-active', b.dataset.angle === 'all');
   resetZoom();
   setRigStatus('');
-  $('#creator-title').textContent = 'Skin Editörü — Yeni Karakter Oluştur';
-  $('#btn-cancel-edit').hidden = true;
+  syncRigModeUI('custom');
+  setEditorStep('media');
   $('#edit-banner').hidden = true;
-  $('#btn-create-submit').textContent = '✓ Karakteri Kaydet ve Ekle';
-  $('#f-sprite-label').textContent = 'Henüz seçilmedi';
+  $('#btn-create-submit').textContent = 'Karakteri Kaydet';
+  $('#f-sprite-label').textContent = 'PNG veya WEBP seçin';
   $('#f-sprite-label').title = '';
-  $('#f-left-label').textContent = 'Opsiyonel (yoksa ön/sağ aynalanır)';
+  $('#f-left-label').textContent = 'Yoksa aynalanır';
   $('#f-left-label').title = '';
-  $('#f-right-label').textContent = 'Opsiyonel (yoksa ön/sol aynalanır)';
+  $('#f-right-label').textContent = 'Yoksa aynalanır';
   $('#f-right-label').title = '';
-  $('#f-face-label').textContent = 'Opsiyonel (yoksa ön sprite kullanılır)';
+  $('#f-face-label').textContent = 'Yoksa ön görsel kullanılır';
   $('#f-face-label').title = '';
   $('#create-error').hidden = true;
   updateCreatorPreview();
 }
 
+function openNewCreator() {
+  if (editingSkinId) resetCreatorForm();
+  switchTab('create');
+  setEditorStep('media');
+  $('#f-name')?.focus();
+}
+
 function startEditSkin(skin) {
   resetCreatorForm();
   editingSkinId = skin.id;
-  $('#creator-title').textContent = 'Skin Editörü — Karakteri Düzenle';
-  $('#btn-cancel-edit').hidden = false;
   $('#edit-banner').hidden = false;
   $('#edit-banner-name').textContent = skin.name;
-  $('#btn-create-submit').textContent = '✓ Değişiklikleri Kaydet';
+  $('#btn-create-submit').textContent = 'Değişiklikleri Kaydet';
 
   $('#f-name').value = skin.name || '';
   $('#f-charname').value = skin.characterName || '';
   $('#f-desc').value = skin.description || '';
   $('#f-persona').value = skin.persona || '';
-  $('#f-rig').value = skin.rigMode || 'custom';
+  syncRigModeUI(skin.rigMode || 'custom');
   $('#f-rim').value = rimArrToHex(skin.shader?.rim);
   $('#f-hue').value = String(skin.shader?.hueShift ?? 0);
   $('#f-sparkle').value = String(skin.shader?.sparkle ?? 0);
@@ -1433,26 +1686,65 @@ function startEditSkin(skin) {
   previewSprites.right = angles.right;
   previewSprites.leftBody = angles.leftBody;
   previewSprites.rightBody = angles.rightBody;
+  previewSprites.leftArm = angles.leftArm || '';
+  previewSprites.rightArm = angles.rightArm || '';
   previewSprites.face = (skin.portraitUrl && skin.portraitUrl !== angles.front) ? skin.portraitUrl : '';
   rigData = normalizeRig(skin.rig);
   pinsEnabled = skin.rigMode === 'rigged';
 
-  $('#f-sprite-label').textContent = angles.front ? 'Mevcut ön görsel korunuyor' : 'Henüz seçilmedi';
-  $('#f-left-label').textContent = angles.left ? 'Mevcut sol açı yüklü' : 'Opsiyonel (yoksa ön/sağ aynalanır)';
-  $('#f-right-label').textContent = angles.right ? 'Mevcut sağ açı yüklü' : 'Opsiyonel (yoksa ön/sol aynalanır)';
-  $('#f-face-label').textContent = previewSprites.face ? 'Mevcut portre yüklü' : 'Opsiyonel (yoksa ön sprite kullanılır)';
+  $('#f-sprite-label').textContent = angles.front ? 'Mevcut görsel yüklü' : 'PNG veya WEBP seçin';
+  $('#f-left-label').textContent = angles.left ? 'Mevcut sol açı yüklü' : 'Yoksa aynalanır';
+  $('#f-right-label').textContent = angles.right ? 'Mevcut sağ açı yüklü' : 'Yoksa aynalanır';
+  $('#f-face-label').textContent = previewSprites.face ? 'Mevcut portre yüklü' : 'Yoksa ön görsel kullanılır';
 
   updateCreatorPreview();
   switchTab('create');
 }
 
+function wireDropTarget(el, getSlot) {
+  if (!el) return;
+  let depth = 0;
+  el.addEventListener('dragenter', (e) => {
+    e.preventDefault();
+    depth++;
+    el.classList.add('is-dragover');
+  });
+  el.addEventListener('dragover', (e) => {
+    e.preventDefault();
+    if (e.dataTransfer) e.dataTransfer.dropEffect = 'copy';
+  });
+  el.addEventListener('dragleave', (e) => {
+    e.preventDefault();
+    depth = Math.max(0, depth - 1);
+    if (depth === 0) el.classList.remove('is-dragover');
+  });
+  el.addEventListener('drop', async (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    depth = 0;
+    el.classList.remove('is-dragover');
+    const slot = typeof getSlot === 'function' ? getSlot(e) : getSlot;
+    if (slot) await handleDroppedFiles(slot, e.dataTransfer?.files);
+  });
+}
+
 async function bindEvents() {
-  // Tabs
+  // Top nav tabs
   for (const btn of $$('.tab')) {
     btn.addEventListener('click', () => switchTab(btn.dataset.tab));
   }
+  $('#active-pill')?.addEventListener('click', () => switchTab('select'));
+  $('#btn-new-skin')?.addEventListener('click', () => openNewCreator());
 
-  // Filters
+  // Inspector step tabs & next/prev buttons
+  for (const btn of $$('.step-tab')) {
+    btn.addEventListener('click', () => setEditorStep(btn.dataset.step));
+  }
+  for (const btn of $$('[data-goto-step]')) {
+    btn.addEventListener('click', () => setEditorStep(btn.dataset.gotoStep));
+  }
+
+  // Collection filters
   for (const btn of $$('.filter-btn')) {
     btn.addEventListener('click', () => {
       currentFilter = btn.dataset.filter;
@@ -1463,27 +1755,27 @@ async function bindEvents() {
 
   $('#btn-refresh').addEventListener('click', async () => {
     await refresh();
-    showToast('✓ Skin listesi güncellendi');
+    showToast('Skin listesi güncellendi');
   });
 
   $('#btn-folder').addEventListener('click', () => host.openSkinsDir());
   $('#btn-open-folder-guide').addEventListener('click', () => host.openSkinsDir());
-  $('#btn-go-create').addEventListener('click', () => switchTab('create'));
+  $('#btn-go-create').addEventListener('click', () => openNewCreator());
 
   $('#btn-make-template').addEventListener('click', async () => {
     const res = await host.createSkinTemplate();
-    if (res?.ok) showToast(`✓ Şablon klasörü oluşturuldu ve açıldı!`);
+    if (res?.ok) showToast('Örnek şablon klasörü oluşturuldu ve açıldı');
   });
 
   $('#btn-copy-json').addEventListener('click', async () => {
     const text = $('#sample-json').textContent;
     await navigator.clipboard.writeText(text).catch(() => {});
     const btn = $('#btn-copy-json');
-    btn.textContent = '✓ Kopyalandı';
-    setTimeout(() => { btn.textContent = '📋 Kopyala'; }, 1600);
+    btn.textContent = 'Kopyalandı';
+    setTimeout(() => { btn.textContent = 'Kopyala'; }, 1600);
   });
 
-  // Creator / Editor angle preview tabs & clickable trio slots
+  // Angle switcher & clickable trio slots
   for (const btn of $$('.angle-tab')) {
     btn.addEventListener('click', () => {
       stopRigTest();
@@ -1492,10 +1784,37 @@ async function bindEvents() {
   }
   for (const slot of $$('.preview-slot[data-angle]')) {
     slot.addEventListener('click', () => {
+      const ang = slot.dataset.angle || 'front';
+      if (!previewSprites[ang]) {
+        pickImageForSlot(ang);
+        return;
+      }
       stopRigTest();
-      setAngleTab(slot.dataset.angle || 'front');
+      setAngleTab(ang);
     });
   }
+
+  // Click empty stage placeholder to upload
+  $('#preview-placeholder')?.addEventListener('click', () => {
+    if (isSideAngle(previewAngle) && sideWizardStep === 'body') {
+      pickImageForSlot(bodySpriteKey(previewAngle));
+    } else {
+      pickImageForSlot(activeRigAngle());
+    }
+  });
+
+  // Drag & drop on slot cards and stage
+  for (const card of $$('[data-drop-slot]')) {
+    wireDropTarget(card, card.dataset.dropSlot);
+  }
+  wireDropTarget($('#preview-stage'), () => {
+    if (isSideAngle(previewAngle) && sideWizardStep === 'body') return bodySpriteKey(previewAngle);
+    return activeRigAngle();
+  });
+
+  // Prevent Electron window navigation on stray drops
+  window.addEventListener('dragover', (e) => e.preventDefault());
+  window.addEventListener('drop', (e) => e.preventDefault());
 
   // Re-sync SVG aspect & zoom clamp once sprite finishes loading
   $('#preview-sprite')?.addEventListener('load', () => {
@@ -1503,7 +1822,7 @@ async function bindEvents() {
     applyZoomTransform();
   });
 
-  // Zoom & Pan controls for preview stage
+  // Zoom & Pan controls
   $('#btn-zoom-in')?.addEventListener('click', () => zoomAt(previewZoom * 1.3));
   $('#btn-zoom-out')?.addEventListener('click', () => zoomAt(previewZoom / 1.3));
   $('#btn-zoom-reset')?.addEventListener('click', () => resetZoom());
@@ -1524,9 +1843,11 @@ async function bindEvents() {
     if (previewAngle !== 'all' || activeTestAnim !== 'stop') e.preventDefault();
   });
 
+  const pinsActive = () => editorStep === 'rig' && pinsEnabled && previewAngle !== 'all' && activeTestAnim === 'stop' && $('#f-rig').value === 'rigged';
+
   previewStage?.addEventListener('pointerdown', (e) => {
     if (previewAngle === 'all' && activeTestAnim === 'stop') return;
-    const canLeftPan = e.button === 0 && (spacePanHeld || !pinsEnabled || activeTestAnim !== 'stop');
+    const canLeftPan = e.button === 0 && (spacePanHeld || !pinsActive() || activeTestAnim !== 'stop');
     const isPanBtn = e.button === 1 || e.button === 2 || canLeftPan;
     if (!isPanBtn) return;
     if (e.button === 0 && !spacePanHeld && previewZoom <= 1.001) return;
@@ -1557,15 +1878,27 @@ async function bindEvents() {
   previewStage?.addEventListener('pointerup', endPan);
   previewStage?.addEventListener('pointercancel', endPan);
 
+  // Keyboard shortcuts: Space for pan, Arrow keys for fine pin nudge
   window.addEventListener('keydown', (e) => {
-    if (e.code !== 'Space') return;
     const tag = document.activeElement?.tagName;
     if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || tag === 'BUTTON') return;
     if ($('#tab-create')?.hidden) return;
-    if (previewAngle === 'all' && activeTestAnim === 'stop') return;
-    e.preventDefault();
-    spacePanHeld = true;
-    previewStage?.classList.add('is-space-pan');
+
+    if (e.code === 'Space') {
+      if (previewAngle === 'all' && activeTestAnim === 'stop') return;
+      e.preventDefault();
+      spacePanHeld = true;
+      previewStage?.classList.add('is-space-pan');
+      return;
+    }
+
+    if (pinsActive()) {
+      const step = e.shiftKey ? 0.012 : 0.003;
+      if (e.key === 'ArrowLeft') { e.preventDefault(); nudgeSelectedJoint(-step, 0); }
+      else if (e.key === 'ArrowRight') { e.preventDefault(); nudgeSelectedJoint(step, 0); }
+      else if (e.key === 'ArrowUp') { e.preventDefault(); nudgeSelectedJoint(0, -step); }
+      else if (e.key === 'ArrowDown') { e.preventDefault(); nudgeSelectedJoint(0, step); }
+    }
   });
 
   window.addEventListener('keyup', (e) => {
@@ -1581,7 +1914,17 @@ async function bindEvents() {
     previewStage?.classList.remove('is-space-pan', 'is-panning');
   });
 
-  // Auto-rigging & Manual Pin Controls
+  // Mode cards & legacy rig selector
+  for (const card of $$('.mode-card')) {
+    card.addEventListener('click', () => {
+      setRigMode(card.dataset.rigMode, { autoDetect: card.dataset.rigMode === 'rigged' });
+    });
+  }
+  $('#f-rig')?.addEventListener('change', (e) => {
+    setRigMode(e.target.value, { autoDetect: e.target.value === 'rigged' });
+  });
+
+  // Auto-rigging & Pin Controls
   buildPinChips();
   $('#btn-autorig-silhouette').addEventListener('click', () => runAutoRigSilhouette());
   $('#btn-autorig-ai').addEventListener('click', () => runAutoRigAI());
@@ -1589,7 +1932,7 @@ async function bindEvents() {
   $('#f-tpose')?.addEventListener('change', (e) => {
     const rig = ensureAngleRig(activeRigAngle());
     rig.tPose = Boolean(e.target.checked);
-    if ($('#f-rig').value === 'custom') $('#f-rig').value = 'rigged';
+    if ($('#f-rig').value === 'custom') syncRigModeUI('rigged');
     renderRigOverlay();
   });
   $('#btn-toggle-pins').addEventListener('click', () => {
@@ -1602,7 +1945,7 @@ async function bindEvents() {
     }
     if (pinsEnabled) {
       ensureAngleRig(activeRigAngle());
-      if ($('#f-rig').value === 'custom') $('#f-rig').value = 'rigged';
+      if ($('#f-rig').value === 'custom') syncRigModeUI('rigged');
     }
     updateCreatorPreview();
   });
@@ -1611,7 +1954,7 @@ async function bindEvents() {
     rigData[angle] = defaultAngleRig(angle);
     stopRigTest();
     updateCreatorPreview();
-    setRigStatus(`↺ ${angle === 'front' ? 'Ön' : angle === 'left' ? 'Sol' : 'Sağ'} açı rig noktaları varsayılana sıfırlandı.`);
+    setRigStatus(`${angle === 'front' ? 'Ön' : angle === 'left' ? 'Sol' : 'Sağ'} açı rig noktaları sıfırlandı.`);
   });
   $('#btn-mirror-rig')?.addEventListener('click', () => {
     const angle = activeRigAngle();
@@ -1619,11 +1962,12 @@ async function bindEvents() {
     const other = angle === 'left' ? 'right' : 'left';
     const source = rigData[other] || rigData.front || defaultAngleRig(other);
     rigData[angle] = mirrorAngleRig(source, angle);
-    if ($('#f-rig').value === 'custom') $('#f-rig').value = 'rigged';
+    if ($('#f-rig').value === 'custom') syncRigModeUI('rigged');
     stopRigTest();
     renderRigOverlay();
-    setRigStatus(`⇄ ${other === 'left' ? 'Sol' : 'Sağ'} açı rig noktaları ${angle === 'left' ? 'Sol' : 'Sağ'} açıya aynalandı.`);
+    setRigStatus(`${other === 'left' ? 'Sol' : 'Sağ'} açı noktaları aynalandı.`);
   });
+
   for (const [inputId, field, readoutId] of [
     ['#f-shoulder-radius', 'shoulderRadius', '#v-shoulder-radius'],
     ['#f-elbow-radius', 'elbowRadius', '#v-elbow-radius'],
@@ -1636,35 +1980,20 @@ async function bindEvents() {
       rig[field] = val;
       rig.armRadius = +(((rig.shoulderRadius ?? val) + (rig.elbowRadius ?? val) + (rig.handRadius ?? val)) / 3).toFixed(4);
       $(readoutId).textContent = val.toFixed(3);
-      if ($('#f-rig').value === 'custom') $('#f-rig').value = 'rigged';
+      if ($('#f-rig').value === 'custom') syncRigModeUI('rigged');
       renderRigOverlay();
     });
   }
 
+  // Side Profile Layered Wizard
   for (const btn of $$('.side-step-btn')) {
     btn.addEventListener('click', () => setSideWizardStep(btn.dataset.step || 'arms'));
   }
-
-  $('#btn-pick-side-layer')?.addEventListener('click', async () => {
+  $('#btn-pick-side-layer')?.addEventListener('click', () => {
     if (!isSideAngle(previewAngle)) return;
-    if (sideWizardStep === 'arms') {
-      $(previewAngle === 'left' ? '#btn-pick-left' : '#btn-pick-right')?.click();
-      return;
-    }
-    const sideLabel = previewAngle === 'left' ? 'Sol' : 'Sağ';
-    const picked = await host.pickSkinImage(`${sideLabel} Kolsuz Gövde Sprite Seç (PNG / WEBP)`);
-    if (!picked) return;
-    const bKey = bodySpriteKey(previewAngle);
-    if (previewAngle === 'left') selectedLeftBodyPath = picked.filePath;
-    else selectedRightBodyPath = picked.filePath;
-    previewSprites[bKey] = picked.dataUrl;
-    clearAngleFlags[bKey] = false;
-    pinsEnabled = true;
-    stopRigTest();
-    updateCreatorPreview();
-    setRigStatus(`🦴 ${sideLabel} kolsuz gövde yüklendi. Şimdi kafa, boyun, kalça, diz ve ayak bileği pinlerini ayarlayabilirsin.`);
+    if (sideWizardStep === 'arms') pickImageForSlot(previewAngle);
+    else pickImageForSlot(bodySpriteKey(previewAngle));
   });
-
   $('#btn-clear-side-body')?.addEventListener('click', () => {
     if (!isSideAngle(previewAngle)) return;
     const bKey = bodySpriteKey(previewAngle);
@@ -1675,17 +2004,18 @@ async function bindEvents() {
     stopRigTest();
     updateCreatorPreview();
   });
-
   $('#btn-side-next')?.addEventListener('click', () => {
     if (sideWizardStep === 'arms') setSideWizardStep('body');
     else if (sideWizardStep === 'body') setSideWizardStep('merge');
     else setSideWizardStep('arms');
   });
 
+  // Animation test buttons
   for (const btn of $$('.rig-test-btn')) {
     btn.addEventListener('click', () => startRigTest(btn.dataset.anim));
   }
 
+  // Interactive SVG Pin Dragging
   const rigSvg = $('#rig-overlay');
   const svgCoords = (e) => {
     const rect = rigSvg.getBoundingClientRect();
@@ -1724,48 +2054,19 @@ async function bindEvents() {
     switchTab('select');
   });
 
-  // Creator file pickers
-  $('#btn-pick-sprite').addEventListener('click', async () => {
-    const picked = await host.pickSkinImage('Ön Açı Karakter Sprite Seç (PNG / WEBP)');
-    if (!picked) return;
-    selectedSpritePath = picked.filePath;
-    previewSprites.front = picked.dataUrl;
-    $('#f-sprite-label').textContent = picked.name;
-    $('#f-sprite-label').title = picked.filePath;
-    updateCreatorPreview();
-  });
-
-  $('#btn-pick-left').addEventListener('click', async () => {
-    const picked = await host.pickSkinImage('Sol Açı Karakter Sprite Seç (PNG / WEBP)');
-    if (!picked) return;
-    selectedLeftPath = picked.filePath;
-    previewSprites.left = picked.dataUrl;
-    clearAngleFlags.left = false;
-    rigData.left = null;
-    $('#f-left-label').textContent = picked.name;
-    $('#f-left-label').title = picked.filePath;
-    updateCreatorPreview();
-  });
+  // Media slot buttons
+  $('#btn-pick-sprite').addEventListener('click', () => pickImageForSlot('front'));
+  $('#btn-pick-left').addEventListener('click', () => pickImageForSlot('left'));
+  $('#btn-pick-right').addEventListener('click', () => pickImageForSlot('right'));
+  $('#btn-pick-face').addEventListener('click', () => pickImageForSlot('face'));
 
   $('#btn-clear-left').addEventListener('click', () => {
     selectedLeftPath = '';
     previewSprites.left = '';
     clearAngleFlags.left = true;
     rigData.left = null;
-    $('#f-left-label').textContent = 'Kaldırıldı (opsiyonel)';
+    $('#f-left-label').textContent = 'Yoksa aynalanır';
     $('#f-left-label').title = '';
-    updateCreatorPreview();
-  });
-
-  $('#btn-pick-right').addEventListener('click', async () => {
-    const picked = await host.pickSkinImage('Sağ Açı Karakter Sprite Seç (PNG / WEBP)');
-    if (!picked) return;
-    selectedRightPath = picked.filePath;
-    previewSprites.right = picked.dataUrl;
-    clearAngleFlags.right = false;
-    rigData.right = null;
-    $('#f-right-label').textContent = picked.name;
-    $('#f-right-label').title = picked.filePath;
     updateCreatorPreview();
   });
 
@@ -1774,19 +2075,8 @@ async function bindEvents() {
     previewSprites.right = '';
     clearAngleFlags.right = true;
     rigData.right = null;
-    $('#f-right-label').textContent = 'Kaldırıldı (opsiyonel)';
+    $('#f-right-label').textContent = 'Yoksa aynalanır';
     $('#f-right-label').title = '';
-    updateCreatorPreview();
-  });
-
-  $('#btn-pick-face').addEventListener('click', async () => {
-    const picked = await host.pickSkinImage('Yüz Portresi Seç (256×256 PNG)');
-    if (!picked) return;
-    selectedFacePath = picked.filePath;
-    previewSprites.face = picked.dataUrl;
-    clearAngleFlags.face = false;
-    $('#f-face-label').textContent = picked.name;
-    $('#f-face-label').title = picked.filePath;
     updateCreatorPreview();
   });
 
@@ -1794,16 +2084,32 @@ async function bindEvents() {
     selectedFacePath = '';
     previewSprites.face = '';
     clearAngleFlags.face = true;
-    $('#f-face-label').textContent = 'Kaldırıldı (opsiyonel)';
+    $('#f-face-label').textContent = 'Yoksa ön görsel kullanılır';
     $('#f-face-label').title = '';
     updateCreatorPreview();
   });
 
-  for (const id of ['#f-name', '#f-charname', '#f-rig', '#f-hue', '#f-sparkle', '#f-grade', '#f-rim']) {
-    $(id).addEventListener('input', updateCreatorPreview);
-    $(id).addEventListener('change', updateCreatorPreview);
+  // Rim swatches & shader reset
+  for (const sw of $$('.swatch[data-rim]')) {
+    sw.addEventListener('click', () => {
+      $('#f-rim').value = sw.dataset.rim;
+      updateCreatorPreview();
+    });
+  }
+  $('#btn-reset-shader')?.addEventListener('click', () => {
+    $('#f-rim').value = DEFAULT_RIM_HEX;
+    $('#f-hue').value = '0';
+    $('#f-sparkle').value = '0';
+    $('#f-grade').value = '0';
+    updateCreatorPreview();
+  });
+
+  for (const id of ['#f-name', '#f-charname', '#f-hue', '#f-sparkle', '#f-grade', '#f-rim']) {
+    $(id)?.addEventListener('input', updateCreatorPreview);
+    $(id)?.addEventListener('change', updateCreatorPreview);
   }
 
+  // Save form
   $('#create-form').addEventListener('submit', async (e) => {
     e.preventDefault();
     const errEl = $('#create-error');
@@ -1811,12 +2117,15 @@ async function bindEvents() {
 
     const name = $('#f-name').value.trim();
     if (!name) {
-      errEl.textContent = 'Lütfen bir karakter / skin adı gir.';
+      setEditorStep('media');
+      errEl.textContent = 'Lütfen bir karakter adı gir.';
       errEl.hidden = false;
+      $('#f-name').focus();
       return;
     }
     if (!editingSkinId && !selectedSpritePath) {
-      errEl.textContent = 'Lütfen şeffaf arka planlı bir ön açı sprite PNG/WEBP dosyası seç.';
+      setEditorStep('media');
+      errEl.textContent = 'Lütfen şeffaf arka planlı bir ön açı görseli seç.';
       errEl.hidden = false;
       return;
     }
@@ -1865,7 +2174,7 @@ async function bindEvents() {
       resetCreatorForm();
       await refresh();
       switchTab('select');
-      showToast(isEdit ? `✓ Karakter güncellendi: ${res.skin.name}` : `✓ Yeni karakter eklendi: ${res.skin.name}`);
+      showToast(isEdit ? `Güncellendi: ${res.skin.name}` : `Yeni karakter eklendi: ${res.skin.name}`);
     } finally {
       submitBtn.disabled = false;
     }
@@ -1882,4 +2191,5 @@ async function bindEvents() {
 }
 
 bindEvents();
+resetCreatorForm();
 refresh();

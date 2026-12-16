@@ -1,17 +1,16 @@
-// Her two small forms, each on its own little canvas, drawn on twos and only while on screen.
+// Miyora's two small forms, each on its own little canvas, drawn smoothly while on screen.
 //
-// Mask: asleep a while, her mane and her body come apart and what's left is what she is at
-// heart in the show, her green mask with its eyes, floating where she was, eyes shut. Now and
-// then she cracks one open (her wink). A pointer coming over it stirs her (app.js wakes her).
+// Mask (Sleep Mode): when Miyora falls asleep, she condenses into a small glowing celestial star
+// in her warm honey-amber gold & ivory palette, softly breathing and twinkling where she rested.
+// Moving the pointer over the star stirs and brightens it (app.js wakes her).
 //
-// Chip: put away (Ctrl+Alt+C), she folds herself into her biochip (the one she's stored on in
-// the show) and all that shows of her is her mask in the bottom-left corner, eyes shut. They
-// open, blinking, while Claude is waiting on you. Click it and she comes back out (app.js).
+// Chip (Put Away / Ctrl+Alt+C): stowed neatly into the bottom-left corner as a compact glowing star.
+// Pulses brightly with golden rays when waiting on you. Click it and Miyora returns (app.js).
 
-import { COLORS, drawMask } from './fx.js';
+import { COLORS, drawStar } from './fx.js';
 import { rand, reducedMotion } from './util.js';
 
-const STEP = 1000 / 12;
+const STEP = 1000 / 24;
 
 // A small canvas of its own, w x h css px, placed by its top-left corner.
 class Small {
@@ -77,71 +76,74 @@ class Small {
   }
 }
 
-// ---------- her mask, asleep ----------
+// ---------- glowing star, asleep ----------
 
 export class Mask extends Small {
   constructor(canvas) {
-    super(canvas, 140, 170);
-    this.k = 0.66;
+    super(canvas, 140, 140);
+    this.k = 0.72;
     this.wokeAt = 0;
     this.nextPeek = 0;
-    this.peek = null; // { eye, until }
+    this.peek = null; // { until } — occasional warm twinkle burst while sleeping
   }
 
-  // Floating with the middle of her face at (x, y), k = how big (her size on screen).
+  // Floating centered at (x, y), k = scale.
   place(x, y, k) {
     this.k = k;
     this.cx = 70;
-    this.cy = 110;
+    this.cy = 70;
     this.moveTo(x - this.cx, y - this.cy);
   }
 
   show() {
     this.wokeAt = 0;
-    this.nextPeek = performance.now() + rand(5000, 9000);
+    this.nextPeek = performance.now() + rand(4500, 8500);
     super.show();
   }
 
-  // eyes snap open: she's coming back
+  // star flares brightly: she's waking up
   wake() {
     this.wokeAt = performance.now();
   }
 
-  draw(now, frame) {
+  draw(now, _frame) {
     const { ctx } = this;
     const calm = reducedMotion.matches;
-    const bob = calm ? 0 : [0, -1.5, -3, -1.5][Math.floor(frame / 6) % 4]; // a slow float, on twos
+    const phase = calm ? 0 : now * 0.0022;
+    const bob = calm ? 0 : Math.sin(phase * 1.1) * 3.5;
     if (this.landing) {
-      drawMask(ctx, this.cx, this.cy, this.k, { flat: COLORS.paper });
+      drawStar(ctx, this.cx, this.cy, this.k, { flat: COLORS.paper });
       return;
     }
-    let eyes = [0, 0], look = null;
+    let glow = 0.72 + (calm ? 0 : 0.18 * Math.sin(phase * 1.4));
     if (now > this.nextPeek && !this.peek) {
-      this.peek = { eye: Math.random() < 0.5 ? 0 : 1, until: now + rand(700, 1100) };
-      this.nextPeek = now + rand(7000, 14000);
+      this.peek = { until: now + rand(700, 1100) };
+      this.nextPeek = now + rand(6500, 13000);
     }
     if (this.peek) {
       if (now > this.peek.until) this.peek = null;
-      else eyes[this.peek.eye] = 0.45; // one eye cracked open, the wink
+      else glow += 0.28; // gentle twinkle while sleeping
     }
     if (this.pointer) {
-      eyes = [0.35, 0.35]; // stirring
-      look = { x: this.pointer.x - this.x, y: this.pointer.y - this.y };
+      glow = 1.08; // stirring when hovered
     }
     if (this.wokeAt) {
-      eyes = [1, 1];
-      look = null;
+      glow = 1.35;
     }
-    const shake = this.wokeAt && !calm ? rand(-2, 2) : 0;
-    drawMask(ctx, this.cx + shake, this.cy + bob, this.k, { eyes, look });
+    const shake = this.wokeAt && !calm ? rand(-1.5, 1.5) : 0;
+    drawStar(ctx, this.cx + shake, this.cy + bob, this.k, {
+      glow,
+      phase,
+      alert: Boolean(this.wokeAt || this.pointer),
+    });
   }
 }
 
-// ---------- put away ----------
+// ---------- put away (stowed corner star) ----------
 
 // bottom-left: the bottom-right corner is where the clock and the tray are, the pointer goes there all the time
-const MARGIN = { left: 26, bottom: 22 };
-const K = 0.6;
+const MARGIN = { left: 26, bottom: 26 };
+const K = 0.62;
 
 export class Chip extends Mask {
   constructor(canvas) {
@@ -151,35 +153,41 @@ export class Chip extends Mask {
 
   // Bottom-left corner of a w x h screen.
   place(w, h) {
-    super.place(MARGIN.left + 50 * K, h - MARGIN.bottom - 54 * K, K);
-    this.face = { x: MARGIN.left + 50 * K, y: h - MARGIN.bottom - 54 * K };
+    const fx = MARGIN.left + 44 * K;
+    const fy = h - MARGIN.bottom - 44 * K;
+    super.place(fx, fy, K);
+    this.face = { x: fx, y: fy };
   }
 
   center() {
     return { ...this.face };
   }
 
-  // just the mask, spike and fang included
-  contains(x, y, pad = 8) {
+  // hit box around the glowing star
+  contains(x, y, pad = 10) {
     const { x: fx, y: fy } = this.face;
-    return x >= fx - 50 * K - pad && x <= fx + 50 * K + pad && y >= fy - 100 * K - pad && y <= fy + 54 * K + pad;
+    const r = 44 * K + pad;
+    return x >= fx - r && x <= fx + r && y >= fy - r && y <= fy + r;
   }
 
   setMode(mode) {
     this.mode = mode;
   }
 
-  draw(now, frame) {
+  draw(now, _frame) {
     const { ctx } = this;
     const calm = reducedMotion.matches;
     if (this.landing) {
-      drawMask(ctx, this.cx, this.cy, this.k, { flat: COLORS.paper });
+      drawStar(ctx, this.cx, this.cy, this.k, { flat: COLORS.paper });
       return;
     }
-    const bob = calm ? 0 : [0, -1.5, -3, -1.5][Math.floor(frame / 6) % 4];
-    // eyes shut; open, blinking, while Claude is waiting on you
-    const eyes = this.mode === 'alert' && (calm || frame % 8 < 6) ? [1, 1] : [0, 0];
-    const shake = this.pointer && !calm ? rand(-1, 1) : 0; // the pointer over her: she twitches
-    drawMask(ctx, this.cx + shake, this.cy + bob, this.k, { eyes });
+    const phase = calm ? 0 : now * 0.0026;
+    const bob = calm ? 0 : Math.sin(phase * 1.1) * 2.8;
+    const isAlert = this.mode === 'alert';
+    const glow = isAlert
+      ? 1.05 + (calm ? 0.15 : 0.25 * Math.sin(phase * 3.5))
+      : 0.78 + (calm ? 0 : 0.14 * Math.sin(phase * 1.3)) + (this.pointer ? 0.22 : 0);
+    const shake = this.pointer && !calm ? rand(-0.8, 0.8) : 0;
+    drawStar(ctx, this.cx + shake, this.cy + bob, this.k, { glow, phase, alert: isAlert });
   }
 }

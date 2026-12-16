@@ -6,7 +6,7 @@ param(
 )
 
 $logFile = Join-Path ([System.IO.Path]::GetTempPath()) "capri_restart.log"
-"[" + (Get-Date).ToString("o") + "] Capri Restart Launcher started. OldPid=$OldPid" | Out-File $logFile -Append
+"[" + (Get-Date).ToString("o") + "] Miyora Restart Launcher started. OldPid=$OldPid" | Out-File $logFile -Append
 
 # Step 1: Wait briefly so Telegram HTTP response finishes sending
 Start-Sleep -Milliseconds 1500
@@ -69,7 +69,7 @@ if ($TelegramToken -and $TelegramChatId) {
   try {
     $body = @{
       chat_id = $TelegramChatId
-      text = "⚡ *Capri Başarıyla Yeniden Başlatıldı!*`n`n`npm run dev` yeni terminal oturumunda devrede. Choom, emrindeyim!"
+      text = "✨ *Miyora Başarıyla Yeniden Başlatıldı!*`n`n`npm run dev` yeni terminal oturumunda devrede. Tekrar buradayım!"
       parse_mode = "Markdown"
     } | ConvertTo-Json
     Invoke-RestMethod -Uri "https://api.telegram.org/bot$TelegramToken/sendMessage" -Method Post -ContentType "application/json" -Body $body -TimeoutSec 10 -ErrorAction SilentlyContinue

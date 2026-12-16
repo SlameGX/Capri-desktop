@@ -351,7 +351,8 @@ export class Brain {
   // Something to say with nothing going on: one of your lines half the time, if you wrote some.
   idleLine() {
     const mine = this.custom.myLines || [];
-    return fmt(mine.length && Math.random() < 0.5 ? pick(mine) : pick(this.t.idle), { name: this.custom.userName || 'choom' });
+    const fallbackName = { fr: 'toi', en: 'friend', es: 'amigo', pt: 'amigo', ru: 'друг', tr: 'dostum' }[this.lang] || 'friend';
+    return fmt(mine.length && Math.random() < 0.5 ? pick(mine) : pick(this.t.idle), { name: this.custom.userName || fallbackName });
   }
 
   // What she says when she comes online: with your name, if she knows it.

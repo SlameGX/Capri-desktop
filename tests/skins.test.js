@@ -12,33 +12,58 @@ function tempSkinsDir() {
   return fs.mkdtempSync(path.join(os.tmpdir(), 'capri-skins-test-'));
 }
 
-test('skins: lists current default, previous historical skins, and theme variants', () => {
+test('skins: lists current Miyora default and theme variants', () => {
   const dir = tempSkinsDir();
   try {
     const list = skins.listSkins({ userDir: dir });
-    assert.ok(list.length >= 8, `Expected at least 8 built-in skins, got ${list.length}`);
+    assert.ok(list.length >= 5, `Expected at least 5 built-in skins, got ${list.length}`);
 
     const current = list.filter((s) => s.category === 'current');
-    const previous = list.filter((s) => s.category === 'previous');
     const variants = list.filter((s) => s.category === 'variant');
 
     assert.equal(current.length, 1);
-    assert.equal(current[0].id, 'capri-default');
-    assert.ok(previous.length >= 4, 'Should list all previous historical skins');
-    assert.ok(previous.some((s) => s.id === 'capri-v01-classic' && s.rigMode === 'classic'));
-    assert.ok(previous.some((s) => s.id === 'capri-v01-raw' && s.shader.grade === 0));
-    assert.ok(previous.some((s) => s.id === 'capri-v02-retro'));
-    assert.ok(previous.some((s) => s.id === 'capri-v03-strip' && Boolean(s.stripPreviewUrl)));
-    assert.ok(variants.length >= 3, 'Should include built-in cyberpunk theme variants');
+    assert.equal(current[0].id, 'miyora-default');
+    assert.equal(current[0].characterName, 'Miyora');
+    assert.equal(current[0].rigMode, 'rigged');
+    assert.ok(current[0].sprites.left, 'Default Miyora skin should include left side sprite');
+    assert.ok(current[0].sprites.right, 'Default Miyora skin should include right side sprite');
+    assert.ok(current[0].sprites.leftBody, 'Default Miyora skin should include left armless body');
+    assert.ok(current[0].sprites.rightBody, 'Default Miyora skin should include right armless body');
+    assert.ok(current[0].sprites.leftArm, 'Default Miyora skin should include isolated left arm sprite');
+    assert.ok(current[0].sprites.rightArm, 'Default Miyora skin should include isolated right arm sprite');
+    assert.ok(variants.length >= 11, `Should include built-in Miyora color skins and variants, got ${variants.length}`);
+
+    // Verify all 10 full color skins have dedicated sprite/face/cutin packs and full rig
+    const expectedColorIds = [
+      'miyora-sakura',
+      'miyora-crimson',
+      'miyora-midnight',
+      'miyora-emerald',
+      'miyora-amethyst',
+      'miyora-frost',
+      'miyora-cyber',
+      'miyora-sunset',
+      'miyora-rose',
+      'miyora-starlight',
+    ];
+    for (const id of expectedColorIds) {
+      const s = list.find((item) => item.id === id);
+      assert.ok(s, `Missing expected color skin: ${id}`);
+      assert.equal(s.rigMode, 'rigged', `${id} should use full rigged mode`);
+      assert.ok(s.rig?.front && s.rig?.left && s.rig?.right, `${id} should include full 3-angle rig`);
+      assert.ok(s.spriteUrl.includes('/assets/miyora/skins/'), `${id} should use dedicated recolored sprite pack`);
+      assert.ok(s.sprites.left && s.sprites.right && s.sprites.leftBody && s.sprites.rightBody && s.sprites.leftArm && s.sprites.rightArm, `${id} should include all 7 sprite layers`);
+      assert.ok(/^#[0-9a-f]{6}$/i.test(s.accent), `${id} should define a hex accent color`);
+    }
 
     // Every built-in asset URL referenced should exist on disk
     const root = path.resolve(__dirname, '..');
     for (const skin of list) {
-      const urls = [skin.spriteUrl, skin.portraitUrl, ...Object.values(skin.faces), ...Object.values(skin.cutins)];
-      if (skin.stripPreviewUrl) urls.push(skin.stripPreviewUrl);
+      const spriteUrls = Object.values(skin.sprites || {}).filter(Boolean);
+      const urls = [skin.spriteUrl, skin.portraitUrl, ...spriteUrls, ...Object.values(skin.faces), ...Object.values(skin.cutins)];
       for (const u of urls) {
-        assert.ok(u.startsWith('capri://app/'), `Unexpected built-in URL: ${u}`);
-        const rel = u.slice('capri://app/'.length);
+        assert.ok(u.startsWith('miyora://app/'), `Unexpected built-in URL: ${u}`);
+        const rel = u.slice('miyora://app/'.length);
         assert.ok(fs.existsSync(path.join(root, rel)), `Missing asset on disk for ${skin.id}: ${rel}`);
       }
     }
@@ -83,8 +108,8 @@ test('skins: imports, discovers, resolves, and deletes custom character skins cl
     assert.equal(created.characterName, 'Lucy');
     assert.equal(created.rigMode, 'custom');
     assert.equal(created.builtin, false);
-    assert.ok(created.spriteUrl.startsWith('capri://app/__userskins__/lucy-ozel/sprite.png'));
-    assert.ok(created.portraitUrl.startsWith('capri://app/__userskins__/lucy-ozel/face.png'));
+    assert.ok(created.spriteUrl.startsWith('miyora://app/__userskins__/lucy-ozel/sprite.png'));
+    assert.ok(created.portraitUrl.startsWith('miyora://app/__userskins__/lucy-ozel/face.png'));
     assert.equal(created.faces.calm, created.portraitUrl);
     assert.equal(created.shader.sparkle, 0.25);
 
@@ -102,7 +127,7 @@ test('skins: imports, discovers, resolves, and deletes custom character skins cl
     assert.equal(listAfterTpl.filter((s) => s.category === 'custom').length, 1);
 
     // Built-in skins cannot be deleted
-    assert.throws(() => skins.deleteCustomSkin('capri-default', { userDir: dir }));
+    assert.throws(() => skins.deleteCustomSkin('miyora-default', { userDir: dir }));
 
     // Custom skin deletes cleanly
     const del = skins.deleteCustomSkin('custom:lucy-ozel', { userDir: dir });
@@ -141,11 +166,11 @@ test('skins: imports and updates front, left, and right angle sprites', () => {
       spriteRightBodyPath: rightBodySrc,
     }, { userDir: dir });
 
-    assert.ok(created.sprites.front.startsWith('capri://app/__userskins__/multi-angle-bot/sprite.png'));
-    assert.ok(created.sprites.left.startsWith('capri://app/__userskins__/multi-angle-bot/sprite-left.png'));
-    assert.ok(created.sprites.right.startsWith('capri://app/__userskins__/multi-angle-bot/sprite-right.png'));
-    assert.ok(created.sprites.leftBody.startsWith('capri://app/__userskins__/multi-angle-bot/sprite-left-body.png'));
-    assert.ok(created.sprites.rightBody.startsWith('capri://app/__userskins__/multi-angle-bot/sprite-right-body.png'));
+    assert.ok(created.sprites.front.startsWith('miyora://app/__userskins__/multi-angle-bot/sprite.png'));
+    assert.ok(created.sprites.left.startsWith('miyora://app/__userskins__/multi-angle-bot/sprite-left.png'));
+    assert.ok(created.sprites.right.startsWith('miyora://app/__userskins__/multi-angle-bot/sprite-right.png'));
+    assert.ok(created.sprites.leftBody.startsWith('miyora://app/__userskins__/multi-angle-bot/sprite-left-body.png'));
+    assert.ok(created.sprites.rightBody.startsWith('miyora://app/__userskins__/multi-angle-bot/sprite-right-body.png'));
 
     // Update: clear left angle + leftBody and rename
     const updated = skins.updateCustomSkin(created.id, {
@@ -166,10 +191,84 @@ test('skins: imports and updates front, left, and right angle sprites', () => {
       spriteLeftPath: leftSrc,
       spriteLeftBodyPath: leftBodySrc,
     }, { userDir: dir });
-    assert.ok(reAdded.sprites.left.startsWith('capri://app/__userskins__/multi-angle-bot/sprite-left.png'));
-    assert.ok(reAdded.sprites.leftBody.startsWith('capri://app/__userskins__/multi-angle-bot/sprite-left-body.png'));
+    assert.ok(reAdded.sprites.left.startsWith('miyora://app/__userskins__/multi-angle-bot/sprite-left.png'));
+    assert.ok(reAdded.sprites.leftBody.startsWith('miyora://app/__userskins__/multi-angle-bot/sprite-right-body.png'.replace('right', 'left')));
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
     fs.rmSync(srcDir, { recursive: true, force: true });
+  }
+});
+
+test('fx: Miyora window possession renders HUD frame, active skin accent, and cut-in peek without Capri eyes', async () => {
+  const { pathToFileURL } = require('node:url');
+  const fxUrl = pathToFileURL(path.resolve(__dirname, '../src/renderer/js/fx.js')).href;
+  const origWin = globalThis.window;
+  const origRaf = globalThis.requestAnimationFrame;
+  const origMm = globalThis.matchMedia;
+  globalThis.window = { devicePixelRatio: 1 };
+  globalThis.requestAnimationFrame = () => 1;
+  globalThis.matchMedia = () => ({ matches: false, addEventListener() {} });
+  try {
+    const { FxLayer } = await import(fxUrl);
+    const drawnImages = [];
+    const textCalls = [];
+    const makeGrad = () => ({ addColorStop() {} });
+    const ctx = {
+      save() {}, restore() {}, beginPath() {}, closePath() {},
+      rect() {}, clip() {}, fillRect() {}, clearRect() {},
+      moveTo() {}, lineTo() {}, arc() {}, ellipse() {},
+      fill() {}, stroke() {}, translate() {}, rotate() {}, scale() {},
+      setLineDash() {}, setTransform() {},
+      createLinearGradient: makeGrad,
+      createRadialGradient: makeGrad,
+      measureText: (txt) => ({ width: txt.length * 6.5 }),
+      fillText: (txt) => textCalls.push(txt),
+      drawImage: (img) => drawnImages.push(img),
+    };
+    const canvas = { width: 1280, height: 720, style: {}, getContext: () => ctx };
+    const fakeCutin = { naturalWidth: 720, naturalHeight: 480, width: 720, height: 480 };
+    const fx = new FxLayer(canvas, {
+      cutins: { grin: fakeCutin, look: fakeCutin, laugh: fakeCutin, eyes: fakeCutin },
+      skin: { characterName: 'Miyora', accent: '#ff7eb8' },
+    });
+    assert.equal(fx.skinAccent, '#ff7eb8');
+    assert.equal(fx.skinName, 'MIYORA');
+
+    let eyeCalled = false;
+    fx.eye = () => { eyeCalled = true; };
+
+    const rect = { x: 120, y: 80, w: 680, h: 460 };
+    const handle = fx.possess(() => rect, { entry: 200, look: () => ({ x: 400, y: 300 }) });
+    const item = fx.items.at(-1);
+
+    // Test peek mode
+    item.style = 'peek';
+    item.pose = 'grin';
+    fx.possession(item, rect, item.born + 450, -1);
+    assert.equal(eyeCalled, false, 'Miyora window possession should not draw old Capri eyes');
+    assert.ok(drawnImages.includes(fakeCutin), 'Peek mode should render Miyora cut-in artwork inside the window');
+    assert.ok(textCalls.some((t) => t.includes('MIYORA // INSIDE')), 'HUD badge should display active character name');
+
+    // Test anime eyes banner mode
+    drawnImages.length = 0;
+    item.style = 'eyes';
+    fx.possession(item, rect, item.born + 500, -1);
+    assert.ok(drawnImages.includes(fakeCutin), 'Eyes banner mode should render Miyora eyes cut-in');
+
+    // Test fallback mode (no cutins) & leaving transition
+    fx.setCutins({});
+    fx.setSkin({ characterName: 'Nova', accent: '#6baaff' });
+    assert.equal(fx.skinAccent, '#6baaff');
+    assert.equal(fx.skinName, 'NOVA');
+    handle.leave();
+    fx.possession(item, rect, item.born + 1200, 60);
+    assert.equal(eyeCalled, false);
+  } finally {
+    if (origWin === undefined) delete globalThis.window;
+    else globalThis.window = origWin;
+    if (origRaf === undefined) delete globalThis.requestAnimationFrame;
+    else globalThis.requestAnimationFrame = origRaf;
+    if (origMm === undefined) delete globalThis.matchMedia;
+    else globalThis.matchMedia = origMm;
   }
 });

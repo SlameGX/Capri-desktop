@@ -123,7 +123,7 @@ test('Capri: walking and wall climbing state machine and physics', async () => {
   draw(p) {}
 }`);
 
-  const { Capri, resolveAnglePose } = await import(moduleUrl(path.join(__dirname, '../src/renderer/js/capri.js'), {
+  const { Capri, resolveAnglePose, sampleClimbPose } = await import(moduleUrl(path.join(__dirname, '../src/renderer/js/capri.js'), {
     'sprite.js': mockSpriteCode,
   }));
 
@@ -222,18 +222,35 @@ test('Capri: walking and wall climbing state machine and physics', async () => {
   assert.equal(capri.stance, 'stand', 'capri settles into stand after walk');
   assert.equal(capri.walkState, null);
 
-  // 3. Test startClimb and hangOnWall
+  // 3. Test startClimb, distance-synchronized foot/hand cycle, and hangOnWall
+  const p0 = sampleClimbPose(0.0, -1);
+  const pQuarter = sampleClimbPose(0.25, -1);
+  const pHalf = sampleClimbPose(0.5, -1);
+  assert.ok(p0.kickR > 0.6 && p0.kickL <= 0.05, 'step 1 starts with R foot planted high and L foot low');
+  assert.ok(pQuarter.kickR < p0.kickR && pQuarter.kickR > 0.2, 'planted R foot pushes downward smoothly mid-step');
+  assert.ok(pQuarter.armL < p0.armL && pQuarter.armR > p0.armR, 'opposite L arm pulls down while R arm reaches up');
+  assert.ok(pHalf.kickL > 0.6 && pHalf.kickR <= 0.05, 'step 2 swaps cleanly to L foot planted high and R foot low');
+
   const climbed = capri.startClimb('left', { targetY: 300, speed: 100 });
   assert.equal(climbed, true);
   assert.equal(capri.stance, 'climb');
   assert.equal(capri.wallSide, 'left');
   assert.ok(capri.climbState);
 
-  // Advance climb upward
+  // Feet stay locked to climbed distance (not a fixed timer): drawFrame without vertical climb keeps exact same foot pose
+  capri.drawFrame(t);
+  const kickRBefore = capri.p.kickR;
+  capri.drawFrame(t + 250);
+  assert.equal(capri.p.kickR, kickRBefore, 'climb feet must stay synced to climb distance, not advance independently on a timer');
+
+  // Advance climb upward -> phase and foot pose advance in lockstep with actual climbed pixels
   const startY = capri.pos.y;
   t += 100;
   capri.updateClimb(t);
   assert.ok(capri.pos.y < startY, 'capri position Y should climb upward');
+  assert.ok(capri.climbState.phase > 0, 'climb phase should advance with vertical climb progress');
+  capri.drawFrame(t);
+  assert.ok(capri.p.kickR < kickRBefore, 'planted foot should push down as body climbs upward');
 
   // Complete climb to target
   capri.pos.y = 302;

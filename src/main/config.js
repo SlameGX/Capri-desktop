@@ -36,7 +36,7 @@ const DEFAULTS = {
   render: 'auto',   // how her window is drawn: 'auto', 'gl' (OpenGL) or 'software' (no graphics card), for PCs that show it black
   debugOverlay: false, // toggleable spatial bounding-box alignment overlay (Ctrl+Alt+D)
   autonomyMode: 'confirm-all', // OS action safety mode: 'read-only' | 'confirm-all' | 'safe-auto'
-  skin: 'capri-default', // active character/skin id (see src/main/skins.js)
+  skin: 'miyora-default', // active character/skin id (see src/main/skins.js)
   telegram: {
     enabled: false,
     token: '',
@@ -50,7 +50,7 @@ let cache = null;
 function file() {
   const dir = (app && typeof app.getPath === 'function')
     ? app.getPath('userData')
-    : path.join(process.env.APPDATA || process.env.HOME || '.', 'capri-desktop');
+    : path.join(process.env.APPDATA || process.env.HOME || '.', 'miyora-desktop');
   return path.join(dir, 'config.json');
 }
 
@@ -77,7 +77,7 @@ function save(patch) {
     fs.mkdirSync(path.dirname(file()), { recursive: true });
     fs.writeFileSync(file(), JSON.stringify(cache, null, 2));
   } catch (err) {
-    console.error('[capri] could not save config:', err.message);
+    console.error('[miyora] could not save config:', err.message);
   }
   return cache;
 }

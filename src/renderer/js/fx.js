@@ -8,33 +8,34 @@
 import { rand, pick, clamp } from './util.js';
 
 export const COLORS = {
-  red: '#ff2152',
-  green: '#36ff7a',
-  ink: '#14101c',
-  violet: '#7b3dff',
-  paper: '#fff4f6',
-  blue: '#3d6bff',
+  red: '#f0b94a',     // Miyora honey-amber gold (primary accent)
+  green: '#ffe394',   // Miyora starlight gold (bright highlight)
+  ink: '#19171c',     // Miyora charcoal obsidian
+  violet: '#9e7b56',  // Miyora warm bronze shadow
+  paper: '#fffaf0',   // Miyora warm ivory cream
+  blue: '#8fc5ff',    // Soft starlight sky accent
 };
 
-const SHARD_PALETTE = ['red', 'red', 'red', 'red', 'ink', 'ink', 'green', 'green', 'violet', 'paper'];
-const GLYPHS = ['01', '10', '▚', '▞', '◢', '◣', '>_', '{}', '#', '⌁', '//', '0x'];
+const SHARD_PALETTE = ['red', 'red', 'red', 'green', 'green', 'ink', 'violet', 'paper'];
+const GLYPHS = ['✦', '✧', '01', '10', '◢', '◣', '>_', '{}', '#', '⌁', '//', '0x'];
 const FRAME_MS = 1000 / 24;
-const CUTIN = { w: 360, h: 240 }; // assets/capri/cutin-*.png
-// her intro (see intro()): her close-up holding your screen by its edges
-// (assets/capri/intro-grab.webp, cut out by tools/build-intro.py), where things are on it in its
-// pixels, and when things happen, in drawings at 24 fps
+const CUTIN = { w: 360, h: 240 }; // 3:2 display proportions for assets/miyora/cutin-*.png
+// her intro (see intro()): Miyora's close-up holding your screen by its edges
+// (assets/miyora/intro-grab.webp), where things are on it in its pixels,
+// and when things happen, in drawings at 24 fps
 const GRAB = {
   w: 1672, h: 941,
-  face: { x: 830, y: 330, size: 430 }, // the middle of her face, and about how wide it is
-  eyes: [{ x: 719.5, y: 382.5 }, { x: 935, y: 297.5 }],
-  tilt: -0.38, // her head's tilt (radians), for her lids
-  socket: 48, iris: 34, pupil: 13.5, // the ink inside her green rings, her blue iris, her white pupil
-  irisColor: '#026ffe', pupilColor: '#fdfdfb', inkColor: '#010207', // the picture's own colours
-  tag: { x: 1110, y: 175 }, // where "hi" pops, by her face
-  hands: [{ x: 0, y: 610 }, { x: 1672, y: 520 }], // where her hands hold the edges of the screen
+  face: { x: 828, y: 348, size: 440 }, // middle of Miyora's face, and about how wide it is
+  eyes: [{ x: 719, y: 367 }, { x: 928, y: 301 }],
+  tilt: -0.30,
+  nativeEyes: true, // preserve Miyora's drawn anime eyes instead of painting flat sockets over them
+  socket: 44, iris: 30, pupil: 12,
+  irisColor: '#e5a93b', pupilColor: '#fffaf0', inkColor: '#19171c',
+  tag: { x: 1120, y: 185 }, // where "hi" pops, right beside her face
+  hands: [{ x: 0, y: 545 }, { x: 1672, y: 470 }], // where her hands hold the edges of the screen
 };
 const INTRO_T = { hands: 6, right: 8, reach: 10, grab: 16, hold: 21, blink: 29, hi: 34, wave: 46, regrab: 63, happy: 65, glance: 75, slip: 80, antic: 86, shrink: 88, land: 98, end: 101 };
-// her close-up's drawings (assets/capri/intro-<name>.webp), the same picture with only her mouth,
+// her close-up's drawings (assets/miyora/intro-<name>.webp), the same picture with only her mouth,
 // her eyes or her right arm changed: at rest, her mouth ajar, half open and wide open, waving (her
 // hand tilted left, right, straight up), her arm a smear between the edge and her face, and her
 // eyes shut with joy
@@ -47,6 +48,14 @@ const OWN_EYES = new Set(['happy']);
 const SAY_HI = ['mouth1', 'mouth1', 'mouth3', 'mouth3', 'mouth3', 'mouth3', 'mouth2', 'mouth2', 'mouth1', 'mouth1'];
 
 const lerp = (a, b, t) => a + (b - a) * t;
+
+function hexRgba(hex, alpha) {
+  const clean = typeof hex === 'string' && /^#[0-9a-f]{6}$/i.test(hex.trim()) ? hex.trim().slice(1) : 'f0b94a';
+  const r = parseInt(clean.slice(0, 2), 16);
+  const g = parseInt(clean.slice(2, 4), 16);
+  const b = parseInt(clean.slice(4, 6), 16);
+  return `rgba(${r}, ${g}, ${b}, ${clamp(alpha, 0, 1).toFixed(3)})`;
+}
 
 // A stable random number in [0, 1) for (i, seed): the same drawing gets the same jags.
 const hash = (i, seed) => {
@@ -108,106 +117,118 @@ function cutHead(ctx, R, seed) {
 }
 const onTwos = (ms) => Math.floor(ms / (FRAME_MS * 2)) * FRAME_MS * 2;
 
-// Her mask, what she is at heart in the show once the mane and the body are gone: a green
-// slab of a face with a hooked spike rising from it, two eyes (ink almonds, green ring, blue
-// iris, white pupil turned toward `look`), and a white fang under it, all over a violet copy.
-// Drawn around (x, y) = the middle of the face, k = scale (1: about 95 px wide).
-//   eyes   how open each eye is, [left, right]; under 0.15 it's shut (a thick sleepy curve)
-//   spike  draw the hooked spike above it
-//   flat   one colour for the whole thing (an impact frame)
-const MASK = {
-  face: [[-48, -20], [-12, -22], [48, -26], [46, 20], [-45, 23]],
-  spike: [[-32, -20], [-37, -50], [-22, -63], [6, -67], [24, -75], [34, -99], [49, -90], [44, -66], [30, -48], [2, -42], [-10, -40], [-12, -21]],
-  fang: [[-6, 22], [1, 27], [8, 22], [13, 26], [22, 21], [8, 52]],
-  eyes: [[-23, 0], [22, -3]],
-};
-
-export function drawMask(ctx, x, y, k, { eyes = [1, 1], look = null, spike = true, flat = null } = {}) {
-  const poly = (pts, dx = 0, dy = 0) => {
+// Miyora's small sleeping / minimized form: a small glowing celestial star in her
+// honey-amber gold & warm starlight palette (replaces Capri's mask).
+// Drawn around (x, y) at scale k (1 ≈ ~54px core radius).
+//   glow    0..1+ ambient brightness / pulse
+//   phase   animation time in radians for gentle rotation & companion sparkle twinkle
+//   alert   true when waiting on the user (brighter, crisp golden rays)
+//   flat    one solid colour for landing impact flash
+export function drawStar(ctx, x, y, k, { glow = 0.75, phase = 0, alert = false, flat = null } = {}) {
+  const starPath = (rOuter, rInner, rot = 0) => {
     ctx.beginPath();
-    pts.forEach(([px, py], i) => (i ? ctx.lineTo(px + dx, py + dy) : ctx.moveTo(px + dx, py + dy)));
+    for (let i = 0; i < 8; i++) {
+      const a = rot + (i * Math.PI) / 4;
+      const r = i % 2 === 0 ? rOuter : rInner;
+      const px = Math.cos(a) * r;
+      const py = Math.sin(a) * r;
+      if (i === 0) ctx.moveTo(px, py);
+      else ctx.lineTo(px, py);
+    }
     ctx.closePath();
   };
-  const shapes = spike ? [MASK.spike, MASK.face, MASK.fang] : [MASK.face, MASK.fang];
+
   ctx.save();
   ctx.translate(x, y);
   ctx.scale(k, k);
-  ctx.lineJoin = 'miter';
-  for (const s of shapes) {
-    poly(s, 3, 3);
-    ctx.fillStyle = flat || COLORS.violet;
-    ctx.fill();
-  }
+
+  const pulse = 0.94 + 0.08 * Math.sin(phase * 1.4);
+  const bright = clamp(glow, 0.25, 1.4);
+
   if (flat) {
-    for (const s of shapes) {
-      poly(s);
-      ctx.fill();
-    }
+    starPath(38 * pulse, 11 * pulse, 0);
+    ctx.fillStyle = flat;
+    ctx.fill();
     ctx.restore();
     return;
   }
-  if (spike) {
-    poly(MASK.spike);
-    ctx.fillStyle = COLORS.green;
-    ctx.fill();
-  }
-  poly(MASK.face);
-  ctx.fillStyle = COLORS.green;
+
+  // 1. Soft warm golden radial halo (Miyora amber -> starlight -> transparent)
+  const haloR = (alert ? 66 : 56) * pulse;
+  const grad = ctx.createRadialGradient(0, 0, 4, 0, 0, haloR);
+  grad.addColorStop(0, `rgba(255, 250, 240, ${Math.min(0.92, 0.62 * bright)})`);
+  grad.addColorStop(0.28, `rgba(255, 227, 148, ${Math.min(0.75, 0.45 * bright)})`);
+  grad.addColorStop(0.6, `rgba(240, 185, 74, ${Math.min(0.38, 0.22 * bright)})`);
+  grad.addColorStop(1, 'rgba(240, 185, 74, 0)');
+  ctx.beginPath();
+  ctx.arc(0, 0, haloR, 0, Math.PI * 2);
+  ctx.fillStyle = grad;
   ctx.fill();
-  poly(MASK.fang);
+
+  // 2. Subtle diagonal secondary rays (warm amber-gold)
+  ctx.save();
+  ctx.rotate(Math.PI / 4 + Math.sin(phase * 0.6) * 0.04);
+  starPath((alert ? 24 : 20) * pulse, 5.5 * pulse, 0);
+  ctx.fillStyle = `rgba(240, 185, 74, ${Math.min(0.9, 0.65 * bright)})`;
+  ctx.fill();
+  ctx.restore();
+
+  // 3. Soft warm-bronze offset drop silhouette for crisp readability on light wallpapers
+  ctx.save();
+  ctx.translate(1.5, 2);
+  starPath(34 * pulse, 9.5 * pulse, 0);
+  ctx.fillStyle = 'rgba(158, 123, 86, 0.45)';
+  ctx.fill();
+  ctx.restore();
+
+  // 4. Main 4-point star body (honey-amber gold border + starlight cream fill)
+  starPath(34 * pulse, 9.5 * pulse, 0);
+  const bodyGrad = ctx.createRadialGradient(0, 0, 2, 0, 0, 34 * pulse);
+  bodyGrad.addColorStop(0, COLORS.paper);
+  bodyGrad.addColorStop(0.45, COLORS.green);
+  bodyGrad.addColorStop(1, COLORS.red);
+  ctx.fillStyle = bodyGrad;
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(158, 123, 86, 0.55)';
+  ctx.lineWidth = 1.4;
+  ctx.stroke();
+
+  // 5. Luminous warm ivory inner core
+  starPath(17 * pulse, 5.5 * pulse, 0);
   ctx.fillStyle = COLORS.paper;
   ctx.fill();
-  ctx.strokeStyle = COLORS.green;
-  ctx.lineWidth = 2.2;
-  ctx.stroke();
-  MASK.eyes.forEach(([ex, ey], i) => {
-    const o = eyes[i];
-    if (o < 0.15) {
-      // shut
-      ctx.beginPath();
-      ctx.moveTo(ex - 15, ey - 4);
-      ctx.lineTo(ex, ey + 5);
-      ctx.lineTo(ex + 15, ey - 4);
-      ctx.strokeStyle = COLORS.ink;
-      ctx.lineWidth = 4.5;
-      ctx.stroke();
-      return;
-    }
-    let px = 0, py = 0;
-    if (look) {
-      const d = Math.hypot(look.x - (x + ex * k), look.y - (y + ey * k)) || 1;
-      px = ((look.x - (x + ex * k)) / d) * 2.6;
-      py = ((look.y - (y + ey * k)) / d) * 2.2;
-    }
+
+  // 6. Three tiny twinkling companion sparkles orbiting gently
+  const sats = [
+    { a: -0.75 + phase * 0.18, d: 34, s: 7.2, ph: 0.0 },
+    { a: 2.35 + phase * 0.14, d: 30, s: 5.4, ph: 2.1 },
+    { a: 0.95 - phase * 0.12, d: 38, s: 4.5, ph: 4.2 },
+  ];
+  for (const sat of sats) {
+    const tw = 0.45 + 0.55 * (0.5 + 0.5 * Math.sin(phase * 2.2 + sat.ph));
+    const sx = Math.cos(sat.a) * sat.d;
+    const sy = Math.sin(sat.a) * sat.d;
     ctx.save();
-    ctx.translate(ex, ey);
-    ctx.scale(1, o);
-    ctx.beginPath(); // an almond of ink
-    ctx.moveTo(-19, 0);
-    ctx.quadraticCurveTo(0, -24, 19, 0);
-    ctx.quadraticCurveTo(0, 24, -19, 0);
-    ctx.fillStyle = COLORS.ink;
-    ctx.fill();
-    const disk = (dx, dy, r, color) => {
-      ctx.beginPath();
-      ctx.arc(dx, dy, r, 0, Math.PI * 2);
-      ctx.fillStyle = color;
-      ctx.fill();
-    };
-    disk(px * 0.4, py * 0.4, 10.5, COLORS.green);
-    disk(px * 0.4, py * 0.4, 8.8, COLORS.ink);
-    disk(px * 0.7, py * 0.7, 7.6, COLORS.blue);
-    ctx.beginPath();
-    ctx.ellipse(px, py, 3, 4, 0, 0, Math.PI * 2);
-    ctx.fillStyle = COLORS.paper;
+    ctx.translate(sx, sy);
+    ctx.globalAlpha = clamp(tw * bright, 0.2, 1);
+    starPath(sat.s * tw, sat.s * 0.28 * tw, 0);
+    ctx.fillStyle = tw > 0.78 ? COLORS.paper : COLORS.green;
     ctx.fill();
     ctx.restore();
-  });
+  }
+
   ctx.restore();
 }
 
-// One of her eyes: green ring, blue iris, white pupil turned toward `look`, over an ink disk
-// with its violet copy. `open` squashes it shut. (The eyes all over a window she possesses.)
+// Backwards-compatible alias for any callers expecting drawMask
+export function drawMask(ctx, x, y, k, opts = {}) {
+  const { eyes = [0, 0], flat = null, glow, phase = 0, alert = false } = opts;
+  const openAvg = (Number(eyes[0] || 0) + Number(eyes[1] || 0)) * 0.5;
+  const g = typeof glow === 'number' ? glow : (0.72 + openAvg * 0.45);
+  drawStar(ctx, x, y, k, { glow: g, phase, alert: alert || openAvg > 0.6, flat });
+}
+
+// A golden starlight eye / reticle emblem (Miyora amber iris, warm cream highlight, obsidian outline)
 export function drawEye(ctx, x, y, R, open, look = null) {
   let px = 0, py = 0;
   if (look) {
@@ -224,32 +245,43 @@ export function drawEye(ctx, x, y, R, open, look = null) {
     ctx.fillStyle = color;
     ctx.fill();
   };
-  disk(-3, 3, R, COLORS.violet);
+  disk(-2.5, 2.5, R, COLORS.violet);
   disk(0, 0, R, COLORS.ink);
   ctx.beginPath();
   ctx.arc(0, 0, R * 0.8, 0, Math.PI * 2);
   ctx.strokeStyle = COLORS.green;
   ctx.lineWidth = R * 0.16;
   ctx.stroke();
-  disk(px * 0.6, py * 0.6, R * 0.52, COLORS.blue);
+  disk(px * 0.6, py * 0.6, R * 0.52, COLORS.red);
   ctx.beginPath();
-  ctx.ellipse(px, py, R * 0.16, R * 0.24, 0, 0, Math.PI * 2);
+  ctx.ellipse(px, py, R * 0.18, R * 0.24, 0, 0, Math.PI * 2);
   ctx.fillStyle = COLORS.paper;
   ctx.fill();
   ctx.restore();
 }
 
 export class FxLayer {
-  constructor(canvas, { cutins = {}, intro = null } = {}) {
+  constructor(canvas, { cutins = {}, intro = null, skin = null } = {}) {
     this.canvas = canvas;
     this.ctx = canvas.getContext('2d');
     this.cutins = cutins;
+    this.skinAccent = COLORS.red;
+    this.skinName = 'MIYORA';
+    if (skin) this.setSkin(skin);
     this.grab = intro?.grab || null; // her close-up for her intro (GRAB_FRAMES), at rest
     this.grabFrames = intro || {};
     if (this.grab) this.prepareGrab();
     this.items = [];
     this.running = false;
     this.last = 0;
+  }
+
+  setSkin(skin) {
+    const accent = typeof skin?.accent === 'string' && /^#[0-9a-f]{6}$/i.test(skin.accent.trim())
+      ? skin.accent.trim()
+      : COLORS.red;
+    this.skinAccent = accent;
+    this.skinName = String(skin?.characterName || 'Miyora').trim().slice(0, 18).toUpperCase() || 'MIYORA';
   }
 
   resize(width, height) {
@@ -510,18 +542,36 @@ export class FxLayer {
     return { break: () => { item.breakAt ||= performance.now(); } };
   }
 
-  // She takes over a window: lightning races round its frame from where she dove in, slices
-  // of it glitch, and it looks at you with her eyes and her grin, more eyes opening all over it,
-  // every pupil on your pointer. rect() gives the window now (null once it's gone), covers() the
-  // windows in front of it (nothing is drawn over those), look() the pointer.
-  // Handle: leave() closes the eyes and ends it.
+  // Miyora slips inside a window: a starlight ripple splashes where she dove in, a smooth
+  // luminous HUD frame traces the window's border in her active skin color, floating starlight
+  // sparkles drift inside, and Miyora playfully peeks from within the window (using her active
+  // skin's anime cut-in artwork). rect() gives the window now, covers() windows in front of it,
+  // look() the pointer for subtle parallax. Handle: leave() retracts her cleanly.
   possess(rect, { covers = () => [], entry = 0, look = () => null } = {}) {
-    const extra = Array.from({ length: 7 }, (_, i) => {
-      // around the face, not on it
-      const a = (i / 7) * Math.PI * 2 + rand(-0.3, 0.3);
-      return { u: 0.5 + Math.cos(a) * rand(0.28, 0.42), v: 0.46 + Math.sin(a) * rand(0.26, 0.4), size: rand(0.35, 0.65), at: 650 + i * 95 };
+    const style = Math.random() < 0.34 ? 'eyes' : 'peek';
+    const pose = style === 'eyes' ? 'eyes' : pick(['grin', 'look', 'laugh']);
+    const motes = Array.from({ length: 14 }, (_, i) => ({
+      u: rand(0.06, 0.94),
+      v: rand(0.12, 0.92),
+      size: rand(4.5, 11),
+      phase: rand(0, Math.PI * 2),
+      speed: rand(14, 34),
+      delay: i * 45,
+      bright: i % 3 === 0,
+    }));
+    const item = this.add({
+      type: 'possess',
+      life: 60000,
+      rect,
+      covers,
+      entry,
+      look,
+      style,
+      pose,
+      motes,
+      leaveAt: 0,
+      off: null,
     });
-    const item = this.add({ type: 'possess', life: 60000, rect, covers, entry, look, extra, leaveAt: 0, off: null });
     return { leave: () => { item.leaveAt ||= performance.now(); } };
   }
 
@@ -626,8 +676,12 @@ export class FxLayer {
       ctx.drawImage(c.channels[2], d, -d * 0.3);
       ctx.globalCompositeOperation = 'source-over';
     } else {
-      ctx.drawImage(this.grabFrames[cel] || this.grab, 0, 0);
-      if (!OWN_EYES.has(cel) || !this.grabFrames[cel]) GRAB.eyes.forEach((e) => this.grabEye(e, look, open));
+      // Preserve Miyora's drawn anime eyes natively; swap briefly to 'happy' during blink frames
+      const drawCel = GRAB.nativeEyes && cel === 'grab' && open < 0.25 && this.grabFrames.happy ? 'happy' : cel;
+      ctx.drawImage(this.grabFrames[drawCel] || this.grab, 0, 0);
+      if (!GRAB.nativeEyes && (!OWN_EYES.has(cel) || !this.grabFrames[cel])) {
+        GRAB.eyes.forEach((e) => this.grabEye(e, look, open));
+      }
     }
     ctx.restore();
   }
@@ -844,92 +898,309 @@ export class FxLayer {
     drawEye(this.ctx, x, y, R, open, look);
   }
 
-  // A window she's in (see possess()): what's drawn on it, in screen coordinates.
+  // Miyora inside a window (see possess()): luminous starlight HUD frame + floating sparkles +
+  // her active skin's anime peek / eye cut-in inside the window, replacing Capri's old eyes & grin.
   possession(it, r, now, leaving) {
     const { ctx } = this;
     const age = now - it.born;
     const frame = Math.floor(age / FRAME_MS);
+    const phase = now * 0.004;
     const look = it.look();
+    const accent = this.skinAccent || COLORS.red;
 
-    // an impact frame as she hits it
-    if (frame === 0) {
-      ctx.globalAlpha = 0.85;
-      ctx.fillStyle = COLORS.ink;
-      ctx.fillRect(r.x, r.y, r.w, r.h);
-      ctx.globalAlpha = 1;
-    }
+    const exitK = leaving >= 0 ? clamp(1 - leaving / (FRAME_MS * 6), 0, 1) : 1;
+    const enterK = clamp(age / 240, 0, 1);
+    const enterEase = 1 - Math.pow(1 - enterK, 3);
+    const vis = enterEase * exitK;
+    const entryX = r.x + clamp(it.entry, 16, Math.max(16, r.w - 16));
 
-    // slices of it knocked sideways, re-rolled every other drawing
-    if (!it.slices || it.drawn !== frame >> 1) {
-      it.drawn = frame >> 1;
-      it.slices = Array.from({ length: leaving >= 0 ? 2 : 6 }, () => ({
-        y: rand(0, r.h), h: rand(2, 9), x: rand(-0.1, 0.7), w: rand(0.2, 0.6),
-        color: COLORS[pick(['red', 'red', 'green', 'violet', 'paper'])],
-      }));
-    }
+    // 1. Clipped window interior: soft tinted glass wash, sheen sweep, scanlines, sparkles & Miyora peek
     ctx.save();
     ctx.beginPath();
     ctx.rect(r.x, r.y, r.w, r.h);
     ctx.clip();
-    ctx.globalAlpha = 0.9;
-    for (const s of it.slices) {
-      ctx.fillStyle = s.color;
-      ctx.fillRect(r.x + s.x * r.w, r.y + s.y, s.w * r.w, s.h);
-    }
-    ctx.restore();
 
-    // its frame: lightning racing round from where she dove in, both ways, struck fresh every drawing
-    const P = 2 * (r.w + r.h);
-    const grow = leaving >= 0 ? Math.max(0, 1 - leaving / (FRAME_MS * 5)) : Math.min(1, (frame + 1) / 8);
-    const edge = (s) => {
-      s = ((s % P) + P) % P;
-      if (s < r.w) return { x: r.x + s, y: r.y, nx: 0, ny: -1 };
-      if (s < r.w + r.h) return { x: r.x + r.w, y: r.y + s - r.w, nx: 1, ny: 0 };
-      if (s < 2 * r.w + r.h) return { x: r.x + r.w - (s - r.w - r.h), y: r.y + r.h, nx: 0, ny: 1 };
-      return { x: r.x, y: r.y + r.h - (s - 2 * r.w - r.h), nx: -1, ny: 0 };
-    };
-    const half = (grow * P) / 2;
+    // Soft translucent Miyora starlight glass veil (keeps underlying window legible)
+    const veil = ctx.createLinearGradient(r.x, r.y, r.x, r.y + r.h);
+    veil.addColorStop(0, hexRgba(accent, 0.16 * vis));
+    veil.addColorStop(0.5, `rgba(22, 19, 28, ${(0.20 * vis).toFixed(3)})`);
+    veil.addColorStop(1, hexRgba(accent, 0.22 * vis));
+    ctx.fillStyle = veil;
+    ctx.fillRect(r.x, r.y, r.w, r.h);
+
+    // Subtle horizontal holographic scanlines
+    ctx.fillStyle = hexRgba(accent, 0.045 * vis);
+    for (let sy = r.y + ((frame * 2) % 6); sy < r.y + r.h; sy += 6) {
+      ctx.fillRect(r.x, sy, r.w, 1);
+    }
+
+    // Sweeping diagonal glass light sheen
+    const sweepT = ((age % 1400) / 1400);
+    const sweepX = r.x - r.h * 0.5 + sweepT * (r.w + r.h * 1.4);
     ctx.save();
-    ctx.lineJoin = 'miter';
-    for (const way of [1, -1]) {
-      const n = Math.max(2, Math.ceil(half / 28));
-      const pts = [];
-      for (let i = 0; i <= n; i++) {
-        const p = edge(it.entry + way * half * (i / n));
-        const off = i === 0 || i === n ? 0 : (i % 2 ? 1 : -1) * rand(2, 7);
-        pts.push([p.x + p.nx * off, p.y + p.ny * off]);
-      }
-      this.stroke(pts, COLORS.violet, 5, -2, 2);
-      this.stroke(pts, COLORS.red, 3.5);
-      this.stroke(pts, COLORS.paper, 1.2);
-    }
+    ctx.beginPath();
+    ctx.moveTo(sweepX, r.y);
+    ctx.lineTo(sweepX + 76, r.y);
+    ctx.lineTo(sweepX + 76 - r.h * 0.35, r.y + r.h);
+    ctx.lineTo(sweepX - r.h * 0.35, r.y + r.h);
+    ctx.closePath();
+    ctx.fillStyle = `rgba(255, 250, 240, ${(0.07 * vis).toFixed(3)})`;
+    ctx.fill();
     ctx.restore();
 
-    // her face in it: the eyes open in three drawings, blink once, shut as she leaves
-    const stepOf = (ms) => Math.floor(ms / (FRAME_MS * 2));
-    let open = age < 250 ? 0 : [0.25, 0.6, 1][Math.min(2, stepOf(age - 250))];
-    if (age > 1150 && age < 1150 + FRAME_MS * 4) open = 0.12;
-    if (leaving >= 0) open = [0.6, 0.2, 0][Math.min(2, stepOf(leaving))];
-    if (!open) return;
-    const R = Math.max(20, Math.min(72, Math.min(r.w, r.h) * 0.13));
-    const cx = r.x + r.w / 2 + rand(-1.5, 1.5), cy = r.y + r.h * 0.46 + rand(-1.5, 1.5); // shaking on ones
-    for (const e of it.extra) {
-      if (age < e.at) continue;
-      const k = leaving >= 0 ? open : Math.min(1, (stepOf(age - e.at) + 1) / 3);
-      this.eye(r.x + e.u * r.w, r.y + e.v * r.h, R * e.size, k, look);
+    // Entry starlight splash ripple at the top edge where she dove in
+    if (age < 420) {
+      const k = clamp(age / 420, 0, 1);
+      const ek = 1 - Math.pow(1 - k, 3);
+      const rad = 18 + ek * Math.min(220, Math.max(r.w, r.h) * 0.32);
+      const splash = ctx.createRadialGradient(entryX, r.y + 4, 2, entryX, r.y + 4, rad);
+      splash.addColorStop(0, `rgba(255, 250, 240, ${(0.72 * (1 - k)).toFixed(3)})`);
+      splash.addColorStop(0.35, hexRgba(accent, 0.45 * (1 - k)));
+      splash.addColorStop(1, hexRgba(accent, 0));
+      ctx.fillStyle = splash;
+      ctx.beginPath();
+      ctx.arc(entryX, r.y + 4, rad, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.strokeStyle = hexRgba(accent, 0.7 * (1 - k));
+      ctx.lineWidth = 2.2 * (1 - k * 0.5);
+      ctx.beginPath();
+      ctx.arc(entryX, r.y + 4, rad * 0.78, 0, Math.PI * 2);
+      ctx.stroke();
     }
-    this.eye(cx - R * 1.6, cy - R * 0.3, R, open, look);
-    this.eye(cx + R * 1.6, cy - R * 0.3, R, open, look);
-    if (open >= 0.6) {
-      // the zigzag grin
-      const pts = Array.from({ length: 7 }, (_, i) => [cx - R * 2.4 + (i * R * 4.8) / 6, cy + R * 1.4 + (i % 2 ? R * 0.6 : -R * 0.1)]);
+
+    // Floating 4-point starlight motes drifting upward inside the window
+    for (const m of (it.motes || [])) {
+      if (age < m.delay) continue;
+      const mAge = (age - m.delay) / 1000;
+      const mx = r.x + m.u * r.w + Math.sin(phase + m.phase) * 8;
+      const my = r.y + ((m.v * r.h - mAge * m.speed) % r.h + r.h) % r.h;
+      const tw = 0.45 + 0.55 * (0.5 + 0.5 * Math.sin(phase * 1.9 + m.phase));
       ctx.save();
-      ctx.lineJoin = 'miter';
-      this.stroke(pts, COLORS.violet, R * 0.42, -3, 3);
-      this.stroke(pts, COLORS.ink, R * 0.42);
-      this.stroke(pts, COLORS.paper, R * 0.22);
+      ctx.globalAlpha = clamp(tw * vis, 0, 1);
+      this.sparkle(mx, my, m.size * (0.75 + 0.35 * tw), m.bright ? COLORS.paper : accent, accent);
       ctx.restore();
     }
+
+    // Miyora peeking / anime hologram banner inside the window
+    const peekT = leaving >= 0 ? exitK : clamp((age - 130) / 230, 0, 1);
+    const peekEase = 1 - Math.pow(1 - peekT, 3);
+    if (peekEase > 0.02) {
+      let px = 0;
+      let py = 0;
+      if (look) {
+        const cx0 = r.x + r.w * 0.5;
+        const cy0 = r.y + r.h * 0.5;
+        px = clamp((look.x - cx0) / Math.max(120, r.w * 0.5), -1, 1) * 10;
+        py = clamp((look.y - cy0) / Math.max(120, r.h * 0.5), -1, 1) * 6;
+      }
+
+      const eyesImg = this.cutins?.eyes;
+      const peekImg = this.cutins?.[it.pose] || this.cutins?.grin || this.cutins?.look || eyesImg;
+
+      if (it.style === 'eyes' && eyesImg && r.w >= 220 && r.h >= 120) {
+        // Sleek chamfered horizontal anime eye banner across the window
+        const bw = clamp(r.w * 0.88, 200, 640);
+        const bh = clamp(r.h * 0.34, 76, 185) * peekEase;
+        const bx = r.x + (r.w - bw) * 0.5;
+        const by = r.y + r.h * 0.48 - bh * 0.5;
+        const cut = Math.min(20, bh * 0.35);
+
+        ctx.save();
+        ctx.beginPath();
+        ctx.moveTo(bx + cut, by);
+        ctx.lineTo(bx + bw, by);
+        ctx.lineTo(bx + bw - cut, by + bh);
+        ctx.lineTo(bx, by + bh);
+        ctx.closePath();
+
+        ctx.fillStyle = `rgba(22, 19, 28, ${(0.84 * exitK).toFixed(3)})`;
+        ctx.fill();
+
+        ctx.save();
+        ctx.clip();
+        // Soft radial accent glow behind her eyes
+        const bgGlow = ctx.createRadialGradient(bx + bw * 0.5, by + bh * 0.5, 10, bx + bw * 0.5, by + bh * 0.5, bw * 0.5);
+        bgGlow.addColorStop(0, hexRgba(accent, 0.28 * exitK));
+        bgGlow.addColorStop(1, hexRgba(accent, 0));
+        ctx.fillStyle = bgGlow;
+        ctx.fillRect(bx, by, bw, bh);
+
+        // Draw Miyora's anime eyes cut-in centered cleanly inside the banner
+        const iw = eyesImg.naturalWidth || eyesImg.width || 720;
+        const ih = eyesImg.naturalHeight || eyesImg.height || 480;
+        const fitScale = Math.max(bw / iw, (bh * 1.45) / ih);
+        const dw = iw * fitScale;
+        const dh = ih * fitScale;
+        ctx.globalAlpha = clamp(peekEase * 0.98, 0, 1);
+        ctx.drawImage(
+          eyesImg,
+          bx + (bw - dw) * 0.5 + px * 0.7,
+          by + (bh - dh) * 0.5 + py * 0.35,
+          dw,
+          dh,
+        );
+        ctx.restore();
+
+        // Crisp luminous accent + ivory borders on the banner
+        ctx.strokeStyle = hexRgba(accent, 0.92 * exitK);
+        ctx.lineWidth = 2.4;
+        ctx.stroke();
+        ctx.strokeStyle = `rgba(255, 250, 240, ${(0.55 * exitK).toFixed(3)})`;
+        ctx.lineWidth = 1;
+        ctx.stroke();
+
+        // Twin starlight flares on banner corners
+        this.sparkle(bx + cut + 6, by + 6, 10 * peekEase, COLORS.paper, accent);
+        this.sparkle(bx + bw - cut - 6, by + bh - 6, 10 * peekEase, COLORS.paper, accent);
+        ctx.restore();
+      } else if (peekImg && r.w >= 160 && r.h >= 120) {
+        // Playful Miyora rising & peeking cleanly from the bottom-right inside the window!
+        const iw = peekImg.naturalWidth || peekImg.width || 720;
+        const ih = peekImg.naturalHeight || peekImg.height || 480;
+        const aspect = iw / Math.max(1, ih);
+        const dh = clamp(Math.min(r.h * 0.76, (r.w * 0.92) / aspect), 110, 340);
+        const dw = dh * aspect;
+        const bob = Math.sin(phase * 1.15) * 3.5;
+        const dx = r.x + r.w - dw * 0.96 + px * 0.55;
+        const dy = r.y + r.h - dh * (0.95 * peekEase) + bob + py * 0.25;
+
+        // Luminous starlight aura behind Miyora so she stands out on any window background
+        const auraX = dx + dw * 0.66;
+        const auraY = dy + dh * 0.48;
+        const auraR = Math.max(dw, dh) * 0.52;
+        const aura = ctx.createRadialGradient(auraX, auraY, auraR * 0.08, auraX, auraY, auraR);
+        aura.addColorStop(0, hexRgba(accent, 0.38 * peekEase));
+        aura.addColorStop(0.55, hexRgba(accent, 0.14 * peekEase));
+        aura.addColorStop(1, hexRgba(accent, 0));
+        ctx.fillStyle = aura;
+        ctx.beginPath();
+        ctx.arc(auraX, auraY, auraR, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Decorative holographic ring behind Miyora
+        ctx.save();
+        ctx.translate(auraX, auraY);
+        ctx.rotate(phase * 0.28);
+        ctx.strokeStyle = hexRgba(accent, 0.36 * peekEase);
+        ctx.lineWidth = 1.6;
+        ctx.setLineDash([12, 8]);
+        ctx.beginPath();
+        ctx.arc(0, 0, dh * 0.42, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
+
+        // Miyora's active skin cut-in artwork
+        ctx.save();
+        ctx.globalAlpha = clamp(peekEase, 0, 1);
+        ctx.drawImage(peekImg, dx, dy, dw, dh);
+        ctx.restore();
+
+        // Orbiting glowing Miyora star beside her
+        drawStar(ctx, dx + dw * 0.34, dy + dh * 0.28 + Math.cos(phase * 1.3) * 4, clamp(dh / 520, 0.26, 0.52) * peekEase, {
+          glow: 0.9,
+          phase,
+          alert: false,
+        });
+      } else {
+        // Fallback celestial starlight crest (e.g. tiny window or custom skin without cut-ins)
+        const cx = r.x + r.w * 0.5 + px * 0.4;
+        const cy = r.y + r.h * 0.5 + py * 0.4;
+        const starK = clamp(Math.min(r.w, r.h) / 220, 0.45, 1.05) * peekEase;
+        ctx.save();
+        ctx.translate(cx, cy);
+        ctx.rotate(phase * 0.35);
+        ctx.strokeStyle = hexRgba(accent, 0.55 * peekEase);
+        ctx.lineWidth = 2;
+        ctx.setLineDash([14, 10]);
+        ctx.beginPath();
+        ctx.arc(0, 0, 56 * starK, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
+        drawStar(ctx, cx, cy, starK, { glow: 1.0, phase, alert: true });
+      }
+    }
+
+    // Crisp Miyora HUD pill in the top-left corner of the window
+    if (r.w >= 200 && r.h >= 88 && vis > 0.1) {
+      const label = `✦ ${this.skinName} // INSIDE`;
+      ctx.save();
+      ctx.globalAlpha = clamp(vis * 0.95, 0, 1);
+      ctx.font = '600 10.5px "JetBrains Mono", monospace';
+      const tw = ctx.measureText(label).width;
+      const bw = tw + 20;
+      const bh = 22;
+      const bx = r.x + 12;
+      const by = r.y + 12;
+      ctx.beginPath();
+      ctx.moveTo(bx + 6, by);
+      ctx.lineTo(bx + bw, by);
+      ctx.lineTo(bx + bw - 6, by + bh);
+      ctx.lineTo(bx, by + bh);
+      ctx.closePath();
+      ctx.fillStyle = 'rgba(22, 19, 28, 0.88)';
+      ctx.fill();
+      ctx.strokeStyle = accent;
+      ctx.lineWidth = 1.4;
+      ctx.stroke();
+      ctx.fillStyle = COLORS.paper;
+      ctx.textBaseline = 'middle';
+      ctx.fillText(label, bx + 10, by + bh * 0.5 + 0.5);
+      ctx.restore();
+    }
+
+    ctx.restore(); // end interior clip
+
+    // 2. Smooth luminous HUD energy trace racing cleanly around the window border (both directions)
+    const P = 2 * (r.w + r.h);
+    const grow = leaving >= 0 ? Math.max(0, 1 - leaving / (FRAME_MS * 5)) : Math.min(1, (frame + 1) / 7);
+    const edge = (s) => {
+      s = ((s % P) + P) % P;
+      if (s < r.w) return { x: r.x + s, y: r.y };
+      if (s < r.w + r.h) return { x: r.x + r.w, y: r.y + s - r.w };
+      if (s < 2 * r.w + r.h) return { x: r.x + r.w - (s - r.w - r.h), y: r.y + r.h };
+      return { x: r.x, y: r.y + r.h - (s - 2 * r.w - r.h) };
+    };
+    const half = (grow * P) / 2;
+    const entryOff = clamp(it.entry, 0, r.w);
+    ctx.save();
+    ctx.lineJoin = 'round';
+    ctx.lineCap = 'round';
+    for (const way of [1, -1]) {
+      const n = Math.max(4, Math.ceil(half / 36));
+      const pts = [];
+      for (let i = 0; i <= n; i++) {
+        const p = edge(entryOff + way * half * (i / n));
+        pts.push([p.x, p.y]);
+      }
+      this.stroke(pts, hexRgba(accent, 0.30 * exitK), 8.5);
+      this.stroke(pts, hexRgba(accent, 0.92 * exitK), 2.6);
+      this.stroke(pts, `rgba(255, 250, 240, ${(0.82 * exitK).toFixed(3)})`, 1.0);
+    }
+
+    // 3. Chamfered glowing corner HUD brackets locking onto the 4 corners
+    if (grow > 0.35) {
+      const arm = clamp(Math.min(r.w, r.h) * 0.08, 12, 26);
+      const bk = clamp((grow - 0.35) / 0.65, 0, 1) * exitK;
+      const corners = [
+        [r.x - 2, r.y - 2, 1, 1],
+        [r.x + r.w + 2, r.y - 2, -1, 1],
+        [r.x - 2, r.y + r.h + 2, 1, -1],
+        [r.x + r.w + 2, r.y + r.h + 2, -1, -1],
+      ];
+      ctx.strokeStyle = hexRgba(accent, 0.95 * bk);
+      ctx.lineWidth = 3;
+      for (const [cx0, cy0, sx, sy] of corners) {
+        ctx.beginPath();
+        ctx.moveTo(cx0, cy0 + sy * arm);
+        ctx.lineTo(cx0, cy0);
+        ctx.lineTo(cx0 + sx * arm, cy0);
+        ctx.stroke();
+      }
+      // Subtle starlight glint at the entry point on the top edge
+      this.sparkle(entryX, r.y, 8 * bk, COLORS.paper, accent);
+    }
+    ctx.restore();
   }
 
   // A jagged polyline from a to b, rolled fresh each call. `zig` makes it swing from side to
@@ -1036,12 +1307,14 @@ export class FxLayer {
         break;
       }
       case 'streak': {
+        const accent = this.skinAccent || COLORS.red;
         ctx.save();
-        ctx.lineJoin = 'miter';
+        ctx.lineJoin = 'round';
+        ctx.lineCap = 'round';
         ctx.globalAlpha = 1 - t * 0.6;
-        this.stroke(it.pts, COLORS.violet, 5, -3, 3);
-        this.stroke(it.pts, COLORS.red, 4);
-        this.stroke(it.pts, COLORS.paper, 1.2);
+        this.stroke(it.pts, hexRgba(accent, 0.35), 9);
+        this.stroke(it.pts, accent, 3.8);
+        this.stroke(it.pts, COLORS.paper, 1.3);
         ctx.restore();
         break;
       }
@@ -1053,15 +1326,28 @@ export class FxLayer {
         break;
       }
       case 'slit': {
+        const accent = this.skinAccent || COLORS.red;
         const k = Math.floor(t * 5) / 5; // closes in five drawings
         const w = Math.max(3, it.width * (1 - k));
         const h = it.bottom - it.top;
-        ctx.fillStyle = COLORS.violet;
-        ctx.fillRect(it.x - w / 2 - 3, it.top, w + 6, h);
+        const cy = it.top + h * 0.5;
+        ctx.save();
+        ctx.fillStyle = hexRgba(accent, 0.30 * (1 - k * 0.6));
+        ctx.beginPath();
+        ctx.ellipse(it.x, cy, w * 0.68 + 6, h * 0.52, 0, 0, Math.PI * 2);
+        ctx.fill();
         ctx.fillStyle = COLORS.ink;
-        ctx.fillRect(it.x - w / 2, it.top, w, h);
-        ctx.fillStyle = COLORS.red;
-        ctx.fillRect(it.x - 1, it.top + h * 0.08, 2, h * 0.84);
+        ctx.beginPath();
+        ctx.ellipse(it.x, cy, w * 0.44, h * 0.48, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = accent;
+        ctx.lineWidth = 2;
+        ctx.stroke();
+        ctx.fillStyle = COLORS.paper;
+        ctx.fillRect(it.x - 1, it.top + h * 0.1, 2, h * 0.8);
+        this.sparkle(it.x, it.top + 4, 7 * (1 - k * 0.5), COLORS.paper, accent);
+        this.sparkle(it.x, it.bottom - 4, 7 * (1 - k * 0.5), COLORS.paper, accent);
+        ctx.restore();
         break;
       }
       case 'vortex': {
@@ -1773,13 +2059,13 @@ export class FxLayer {
               ctx.stroke();
             }
           }
-          // two of her eyes open on its corners and watch it, blinking now and then
+          // twinkling Miyora starlight glints on the reticle corners
           if (!back && frame >= 6 && x1 - x0 > 90 && y1 - y0 > 60) {
             const open = Math.min(1, (frame - 6) / 3);
-            const blink = frame % 70 > 66 ? 0.15 : 1;
-            const center = { x: it.rect.x + it.rect.w / 2, y: it.rect.y + it.rect.h / 2 };
-            this.eye(x1 - 4, y0 + 4, 8, open * blink, center);
-            this.eye(x0 + 4, y1 - 4, 8, open * blink, center);
+            const pulse = 0.75 + 0.25 * Math.sin(now * 0.008);
+            const accent = this.skinAccent || COLORS.red;
+            this.sparkle(x1 - 4, y0 + 4, 9 * open * pulse, COLORS.paper, accent);
+            this.sparkle(x0 + 4, y1 - 4, 9 * open * pulse, COLORS.paper, accent);
           }
         }
 

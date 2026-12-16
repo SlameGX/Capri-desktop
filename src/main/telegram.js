@@ -1,7 +1,7 @@
 'use strict';
 
-// Capri Telegram Bot Service
-// Allows controlling Capri and chatting with her from your phone via Telegram.
+// Miyora Telegram Bot Service
+// Allows controlling Miyora and chatting with her from your phone via Telegram.
 // Strictly private: NEVER responds to unauthorized users. Only responds to the paired/configured user ID.
 
 const fs = require('node:fs');
@@ -38,12 +38,12 @@ function buildCapriPersona(cfg) {
     : '';
 
   return [
-    'You are Capri, the personality construct from Project Capricorn (Cyberpunk: Edgerunners, season 2): dozens of minds fused into one digital ghost, so now and then you speak as "we".',
-    'You live on the user\'s PC desktop as a glitchy cyberpunk companion. The user is now chatting with you from their phone via a private Telegram bot link.',
-    'How you talk: playful, a little mischievous and teasing, warm underneath, never cruel. Night City slang now and then (choom, preem, nova, gonk, flatline).',
-    'Language: If the user talks to you in Turkish, answer in natural Turkish with your cyberpunk flavor. If in English, answer in English. Match whatever language the user speaks.',
-    'Rules: Keep it natural and engaging (1 to 3 paragraphs). Avoid robotic meta-talk. Stay in character.',
-    'You have direct access to the user\'s PC via Telegram commands: you can check system status (/status), take a desktop screenshot (/screenshot), inspect what is on the screen (/inspect), lock the PC (/lock), control media (/media), show messages on screen (/say), manage open apps and windows (/apps, /open, /close, /min, /max, /resize), code with Antigravity (/code), and restart Capri terminal session (/restart).',
+    'You are Miyora, a warm, clever, slightly playful desktop companion living on the user\'s PC.',
+    'You live on the user\'s PC desktop and keep them company while assisting with coding and desktop tasks. The user is now chatting with you from their phone via a private Telegram bot link.',
+    'How you talk: warm, expressive, bright, lightly teasing and genuinely helpful, never robotic or cold.',
+    'Language: If the user talks to you in Turkish, answer in natural Turkish. If in English, answer in English. Match whatever language the user speaks.',
+    'Rules: Keep it natural and engaging (1 to 3 paragraphs). Avoid robotic meta-talk. Stay in character as Miyora.',
+    'You have direct access to the user\'s PC via Telegram commands: you can check system status (/status), take a desktop screenshot (/screenshot), inspect what is on the screen (/inspect), lock the PC (/lock), control media (/media), show messages on screen (/say), manage open apps and windows (/apps, /open, /close, /min, /max, /resize), code with Antigravity (/code), and restart Miyora terminal session (/restart).',
     userName,
     customPersona,
     memories,
@@ -128,7 +128,7 @@ async function sendLongMessage(token, chatId, text, options = {}) {
 async function sendPhoto(token, chatId, imageBuffer, caption = '') {
   const formData = new FormData();
   formData.append('chat_id', String(chatId));
-  formData.append('photo', new Blob([imageBuffer], { type: 'image/jpeg' }), 'capri_desktop.jpg');
+  formData.append('photo', new Blob([imageBuffer], { type: 'image/jpeg' }), 'miyora_desktop.jpg');
   if (caption) {
     formData.append('caption', caption.slice(0, 1024));
   }
@@ -145,7 +145,7 @@ async function sendChatAction(token, chatId, action = 'typing') {
 
 function captureScreenshot() {
   return new Promise((resolve, reject) => {
-    const tempFile = path.join(os.tmpdir(), `capri-screen-${Date.now()}.jpg`);
+    const tempFile = path.join(os.tmpdir(), `miyora-screen-${Date.now()}.jpg`);
     const ps = `
       $user32 = Add-Type -MemberDefinition '[DllImport("user32.dll")] public static extern bool SetProcessDPIAware();' -Name 'User32' -Namespace 'Win32' -PassThru
       $null = $user32::SetProcessDPIAware()
@@ -242,7 +242,7 @@ async function handleNaturalLanguageAction(text, token, chatId, cfg) {
     await safeSendMessage(
       token,
       chatId,
-      '🔄 *Capri Yeniden Başlatılıyor...*\n\n1️⃣ Mevcut oturum sonlandırılıyor...\n2️⃣ Detached launcher devreye girdi...\n3️⃣ `npm run dev` başlatılıyor!\n\n_Lütfen birkaç saniye bekle choom!_',
+      '🔄 *Miyora Yeniden Başlatılıyor...*\n\n1️⃣ Mevcut oturum sonlandırılıyor...\n2️⃣ Detached launcher devreye girdi...\n3️⃣ `npm run dev` başlatılıyor!\n\n_Birkaç saniye içinde geri döneceğim ✨_',
     );
     triggerRestart({ projectDir, token, chatId });
     return true;
@@ -253,7 +253,7 @@ async function handleNaturalLanguageAction(text, token, chatId, cfg) {
     await sendChatAction(token, chatId, 'typing');
     const wins = await windowManager.listWindows();
     if (!wins.length) {
-      await safeSendMessage(token, chatId, '🪟 Masaüstünde açık pencere bulunamadı choom.');
+      await safeSendMessage(token, chatId, '🪟 Masaüstünde açık pencere bulunamadı.');
       return true;
     }
     const lines = wins.map((w, idx) => `*${idx + 1}.* [${w.process || 'app'}] *${w.title}* (${w.minimized ? 'Simge Durumu' : w.maximized ? 'Tam Ekran' : 'Normal'})`);
@@ -268,7 +268,7 @@ async function handleNaturalLanguageAction(text, token, chatId, cfg) {
     if (target.length >= 2) {
       try {
         const res = await windowManager.minimizeWindow(target);
-        await safeSendMessage(token, chatId, `📉 *${res.window.title}* simge durumuna küçültüldü choom!`);
+        await safeSendMessage(token, chatId, `📉 *${res.window.title}* simge durumuna küçültüldü!`);
         return true;
       } catch {}
     }
@@ -281,7 +281,7 @@ async function handleNaturalLanguageAction(text, token, chatId, cfg) {
     if (target.length >= 2) {
       try {
         const res = await windowManager.maximizeWindow(target);
-        await safeSendMessage(token, chatId, `📈 *${res.window.title}* tam ekran yapıldı choom!`);
+        await safeSendMessage(token, chatId, `📈 *${res.window.title}* tam ekran yapıldı!`);
         return true;
       } catch {}
     }
@@ -294,7 +294,7 @@ async function handleNaturalLanguageAction(text, token, chatId, cfg) {
     if (target.length >= 2) {
       try {
         const res = await windowManager.closeWindow(target);
-        await safeSendMessage(token, chatId, `❌ *${res.window.title}* başarıyla kapatıldı choom!`);
+        await safeSendMessage(token, chatId, `❌ *${res.window.title}* başarıyla kapatıldı!`);
         return true;
       } catch {}
     }
@@ -358,7 +358,7 @@ async function handleMessage(msg) {
         await safeSendMessage(
           token,
           chatId,
-          `✨ *Bağlantı Başarılı, Choom!*\n\nArtık bu Telegram botu tamamen senin hesabınla eşleştirildi (ID: \`${fromId}\`).\n\n🔒 *Güvenlik Garantisi:* Bu bot artık asla ve asla başkalarının mesajlarına cevap vermeyecek.\n\nNeler yapabileceğimi görmek için /help yazabilirsin veya doğrudan bana bir şeyler sorabilirsin!`,
+          `✨ *Bağlantı Başarılı!*\n\nArtık bu Telegram botu tamamen senin hesabınla eşleştirildi (ID: \`${fromId}\`).\n\n🔒 *Güvenlik Garantisi:* Bu bot artık asla ve asla başkalarının mesajlarına cevap vermeyecek.\n\nNeler yapabileceğimi görmek için /help yazabilirsin veya doğrudan bana bir şeyler sorabilirsin!`,
         );
         return;
       }
@@ -377,8 +377,8 @@ async function handleMessage(msg) {
 
     if (cmd === '/start' || cmd === '/help') {
       const helpText = [
-        '👋 *Selam Choom!* Ben *Capri*.',
-        'Project Capricorn yapay zeka yapısıyım, masaüstünde yaşıyorum. Şimdi telefonundan hem benimle konuşabilir hem de *Antigravity* ve *Terminalini* doğrudan yönetebilirsin!',
+        '👋 *Selam!* Ben *Miyora* ✨',
+        'Masaüstünde seninle yaşayan yapay zeka arkadaşınım. Şimdi telefonundan hem benimle sohbet edebilir hem de *Antigravity* ve *Terminalini* doğrudan yönetebilirsin!',
         '',
         '🚀 *Antigravity & Kodlama:*',
         '🤖 `/code <görev>` - Antigravity kod sessionu başlatır ve tüm değişiklikleri Telegram\'a yazar',
@@ -405,7 +405,7 @@ async function handleMessage(msg) {
         '🤖 `/claude` - Asistan ayarlarını ve izin modunu gösterir',
         '🔒 `/lock` - Bilgisayarı kilitler (Win+L)',
         '🎵 `/media <pause|play|next|prev|volup|voldown>` - Medya kontrolleri',
-        '🗣️ `/say <mesaj>` - Capri\'nin masaüstünde konuşmasını sağlar',
+        '🗣️ `/say <mesaj>` - Miyora\'nın masaüstünde konuşmasını sağlar',
         '🎭 `/skins` / `/skin <no|id>` - Tüm skinleri (önceki skinler dahil) listeler ve karakteri değiştirir',
         '🖥️ `/status` - Bilgisayar durumu, CPU/RAM bilgisi',
         '🧹 `/clear` - Sohbet geçmişimizi temizler',
@@ -480,7 +480,7 @@ async function handleMessage(msg) {
 
     if (cmd === '/lock') {
       execFile('rundll32.exe', ['user32.dll,LockWorkStation'], () => {});
-      await safeSendMessage(token, chatId, '🔒 *Bilgisayarın kilitlendi, choom!* Gözün arkada kalmasın.');
+      await safeSendMessage(token, chatId, '🔒 *Bilgisayarın kilitlendi!* Gözün arkada kalmasın.');
       return;
     }
 
@@ -536,7 +536,7 @@ async function handleMessage(msg) {
           }
           lines.push('');
         }
-        lines.push('💡 *Değiştirmek için:* `/skin <numara veya id>` (örn: `/skin 2` veya `/skin capri-netrunner`)');
+        lines.push('💡 *Değiştirmek için:* `/skin <numara veya id>` (örn: `/skin 2` veya `/skin miyora-starlight`)');
         lines.push('🖥️ *Masaüstü Yöneticisi için:* `/skin studio`');
         await sendLongMessage(token, chatId, lines.join('\n'));
         return;
@@ -544,7 +544,7 @@ async function handleMessage(msg) {
 
       if (query.toLowerCase() === 'studio' || query.toLowerCase() === 'ac' || query.toLowerCase() === 'aç' || query.toLowerCase() === 'open') {
         chatContext.openSkinsManager?.();
-        await safeSendMessage(token, chatId, '🖥️ Masaüstünde *Karakter & Skin Yöneticisi* açıldı choom!');
+        await safeSendMessage(token, chatId, '🖥️ Masaüstünde *Karakter & Skin Yöneticisi* açıldı!');
         return;
       }
 
@@ -582,14 +582,14 @@ async function handleMessage(msg) {
         token,
         chatId,
         [
-          '🔄 *Capri Yeniden Başlatılıyor...*',
+          '🔄 *Miyora Yeniden Başlatılıyor...*',
           '',
           '📋 *Sıralama Önceden Belirlendi (Detached Launcher):*',
           '1️⃣ Mevcut terminal oturumu sonlandırılıyor...',
           '2️⃣ Portlar ve kilitler temizleniyor...',
           '3️⃣ Yeni PowerShell terminal oturumunda `npm run dev` başlatılıyor...',
           '',
-          '_Lütfen birkaç saniye bekle choom, bot birazdan tekrar aktif olacak!_',
+          '_Lütfen birkaç saniye bekle, bot birazdan tekrar aktif olacak!_',
         ].join('\n'),
       );
 
@@ -1077,7 +1077,7 @@ async function handleMessage(msg) {
 
     if (cmd === '/clear') {
       conversations.delete(fromId);
-      await safeSendMessage(token, chatId, '🧹 Sohbet geçmişimiz sıfırlandı, choom. Yeni bir sayfa açtık!');
+      await safeSendMessage(token, chatId, '🧹 Sohbet geçmişimiz sıfırlandı. Yeni bir sayfa açtık!');
       return;
     }
   }
@@ -1113,7 +1113,7 @@ async function handleMessage(msg) {
     if (wantsInspect && screenObservation?.summary) {
       messages.splice(messages.length - 1, 0, {
         role: 'system',
-        content: `[Observation Facts from Windows Screen]:\n${screenObservation.summary}\n(Instruction: Answer based on the visible items or apps listed above. Stay in character as Capri.)`,
+        content: `[Observation Facts from Windows Screen]:\n${screenObservation.summary}\n(Instruction: Answer based on the visible items or apps listed above. Stay in character as Miyora.)`,
       });
     }
 
@@ -1131,7 +1131,7 @@ async function handleMessage(msg) {
       );
     } else if (chatContext.llm) {
       const model = cfg.chatModel || chatContext.pickModel?.(cfg);
-      if (!model) throw new Error('Bir model seçilmedi veya bulunamadı. Lütfen Capri menüsünden bir model seçin.');
+      if (!model) throw new Error('Bir model seçilmedi veya bulunamadı. Lütfen Miyora menüsünden bir model seçin.');
       answer = await chatContext.llm.chat(
         cfg.provider,
         chatContext.llmConfig(cfg),
@@ -1152,7 +1152,7 @@ async function handleMessage(msg) {
   } catch (err) {
     clearInterval(typingTimer);
     console.error('[telegram] AI Chat error:', err.message);
-    await safeSendMessage(token, chatId, `⚠️ Bir hata oluştu choom: ${err.message}`);
+    await safeSendMessage(token, chatId, `⚠️ Bir hata oluştu: ${err.message}`);
   }
 }
 

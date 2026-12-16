@@ -1,18 +1,18 @@
 'use strict';
 
-// Character & Skin Manager for Capri Desktop.
-// Lists built-in current skin, previous historical skins from git history,
-// cyberpunk theme variants, and user-created custom characters in userData/skins/.
+// Character & Skin Manager for Miyora Desktop.
+// Lists built-in Miyora default skin, Miyora theme variants,
+// and user-created custom characters in userData/skins/.
 
 const fs = require('node:fs');
 const path = require('node:path');
 const { app } = require('electron');
 
-const DEFAULT_SKIN_ID = 'capri-default';
+const DEFAULT_SKIN_ID = 'miyora-default';
 
 const RIG_MODES = {
-  capri: 0,   // Full Capri rig: mirrored left arm, head tilt, mane flare, sitting/kicks
-  classic: 1, // Classic Capri cutout: preserves original hanging right arm, head/mane/legs rigged
+  capri: 0,   // Legacy mirrored-arm rig
+  classic: 1, // Legacy static-arm rig
   custom: 2,  // Universal character mode: preserves entire image cleanly with gentle sway, squash & FX
   rigged: 3,  // Parametric Auto/Manual 2D Skeleton rig (per-angle normalized joints)
 };
@@ -21,74 +21,165 @@ const FACE_KEYS = ['calm', 'aside', 'smug', 'wide', 'look', 'laugh', 'many', 'gr
 const CUTIN_KEYS = ['grin', 'laugh', 'eyes', 'many', 'look'];
 const IMAGE_EXT = /\.(png|webp|jpe?g)$/i;
 
-const DEFAULT_RIM = [0.48, 0.24, 1.0];
+const DEFAULT_RIM = [0.94, 0.73, 0.29]; // Miyora honey-amber gold
 
 function appUrl(relPath) {
-  return `capri://app/${relPath.replace(/^\/+/, '').replace(/\\/g, '/')}`;
+  return `miyora://app/${relPath.replace(/^\/+/, '').replace(/\\/g, '/')}`;
 }
 
 function userSkinUrl(folder, file, mtime = 0) {
   const q = mtime ? `?v=${Math.floor(mtime)}` : '';
-  return `capri://app/__userskins__/${encodeURIComponent(folder)}/${encodeURIComponent(file)}${q}`;
+  return `miyora://app/__userskins__/${encodeURIComponent(folder)}/${encodeURIComponent(file)}${q}`;
 }
 
 function defaultFaces() {
   return {
-    calm: appUrl('assets/capri/face-calm.png'),
-    aside: appUrl('assets/capri/face-aside.png'),
-    smug: appUrl('assets/capri/face-smug.png'),
-    wide: appUrl('assets/capri/face-wide.png'),
-    look: appUrl('assets/capri/face-look.png'),
-    laugh: appUrl('assets/capri/face-laugh.png'),
-    many: appUrl('assets/capri/face-many.png'),
-    grin: appUrl('assets/capri/capri-face.png'),
-    handshake: appUrl('assets/capri/face-smug.png'),
+    calm: appUrl('assets/miyora/face-calm.png'),
+    aside: appUrl('assets/miyora/face-aside.png'),
+    smug: appUrl('assets/miyora/face-smug.png'),
+    wide: appUrl('assets/miyora/face-wide.png'),
+    look: appUrl('assets/miyora/face-look.png'),
+    laugh: appUrl('assets/miyora/face-laugh.png'),
+    many: appUrl('assets/miyora/face-many.png'),
+    grin: appUrl('assets/miyora/face-default.png'),
+    handshake: appUrl('assets/miyora/face-smug.png'),
   };
 }
 
 function defaultCutins() {
   return {
-    grin: appUrl('assets/capri/cutin-grin.png'),
-    laugh: appUrl('assets/capri/cutin-laugh.png'),
-    eyes: appUrl('assets/capri/cutin-eyes.png'),
-    many: appUrl('assets/capri/cutin-many.png'),
-    look: appUrl('assets/capri/cutin-look.png'),
+    grin: appUrl('assets/miyora/cutin-grin.png'),
+    laugh: appUrl('assets/miyora/cutin-laugh.png'),
+    eyes: appUrl('assets/miyora/cutin-eyes.png'),
+    many: appUrl('assets/miyora/cutin-many.png'),
+    look: appUrl('assets/miyora/cutin-look.png'),
   };
 }
 
-function classicFaces() {
-  const face = appUrl('assets/capri/capri-face.png');
-  return Object.fromEntries(FACE_KEYS.map((k) => [k, face]));
-}
-
-function retroFaces() {
+function miyoraSprites() {
   return {
-    calm: appUrl('assets/skins/capri-v02-retro/face-calm.png'),
-    aside: appUrl('assets/skins/capri-v02-retro/face-aside.png'),
-    smug: appUrl('assets/skins/capri-v02-retro/face-smug.png'),
-    wide: appUrl('assets/skins/capri-v02-retro/face-wide.png'),
-    look: appUrl('assets/skins/capri-v02-retro/face-look.png'),
-    laugh: appUrl('assets/skins/capri-v02-retro/face-laugh.png'),
-    many: appUrl('assets/skins/capri-v02-retro/face-many.png'),
-    grin: appUrl('assets/capri/capri-face.png'),
-    handshake: appUrl('assets/skins/capri-v02-retro/face-smug.png'),
+    front: appUrl('assets/miyora/sprite-front.png'),
+    left: appUrl('assets/miyora/sprite-left.png'),
+    right: appUrl('assets/miyora/sprite-right.png'),
+    leftBody: appUrl('assets/miyora/sprite-left-body.png'),
+    rightBody: appUrl('assets/miyora/sprite-right-body.png'),
+    leftArm: appUrl('assets/miyora/sprite-left-arm.png'),
+    rightArm: appUrl('assets/miyora/sprite-right-arm.png'),
   };
 }
 
-function retroCutins() {
+function miyoraColorAssets(folder, portraitFile = 'face-default.webp') {
+  const base = `assets/miyora/skins/${folder}`;
+  const u = (file) => appUrl(`${base}/${file}`);
   return {
-    grin: appUrl('assets/skins/capri-v02-retro/cutin-grin.png'),
-    laugh: appUrl('assets/skins/capri-v02-retro/cutin-laugh.png'),
-    eyes: appUrl('assets/skins/capri-v02-retro/cutin-eyes.png'),
-    many: appUrl('assets/skins/capri-v02-retro/cutin-many.png'),
-    look: appUrl('assets/skins/capri-v02-retro/cutin-look.png'),
+    spriteUrl: u('sprite-front.webp'),
+    previewUrl: u('sprite-front.webp'),
+    portraitUrl: u(portraitFile),
+    sprites: {
+      front: u('sprite-front.webp'),
+      left: u('sprite-left.webp'),
+      right: u('sprite-right.webp'),
+      leftBody: u('sprite-left-body.webp'),
+      rightBody: u('sprite-right-body.webp'),
+      leftArm: u('sprite-left-arm.webp'),
+      rightArm: u('sprite-right-arm.webp'),
+    },
+    faces: {
+      calm: u('face-calm.webp'),
+      aside: u('face-aside.webp'),
+      smug: u('face-smug.webp'),
+      wide: u('face-wide.webp'),
+      look: u('face-look.webp'),
+      laugh: u('face-laugh.webp'),
+      many: u('face-many.webp'),
+      grin: u('face-default.webp'),
+      handshake: u('face-smug.webp'),
+    },
+    cutins: {
+      grin: u('cutin-grin.webp'),
+      laugh: u('cutin-laugh.webp'),
+      eyes: u('cutin-eyes.webp'),
+      many: u('cutin-many.webp'),
+      look: u('cutin-look.webp'),
+    },
+  };
+}
+
+function miyoraRig() {
+  return {
+    front: {
+      profile: 'front',
+      face: { x: 0.50, y: 0.155 },
+      neck: { x: 0.50, y: 0.22 },
+      shoulderL: { x: 0.36, y: 0.26 },
+      elbowL: { x: 0.28, y: 0.37 },
+      handL: { x: 0.19, y: 0.51 },
+      shoulderR: { x: 0.64, y: 0.26 },
+      elbowR: { x: 0.72, y: 0.37 },
+      handR: { x: 0.81, y: 0.51 },
+      armRadius: 0.095,
+      shoulderRadius: 0.10,
+      elbowRadius: 0.095,
+      handRadius: 0.085,
+      tPose: false,
+      hipY: 0.51,
+      legSplitX: 0.50,
+      kneeL: { x: 0.435, y: 0.685 },
+      ankleL: { x: 0.43, y: 0.88 },
+      kneeR: { x: 0.565, y: 0.685 },
+      ankleR: { x: 0.565, y: 0.88 },
+    },
+    left: {
+      profile: 'side',
+      face: { x: 0.45, y: 0.155 },
+      neck: { x: 0.50, y: 0.22 },
+      shoulderL: { x: 0.556, y: 0.285 },
+      elbowL: { x: 0.552, y: 0.390 },
+      handL: { x: 0.538, y: 0.545 },
+      shoulderR: { x: 0.556, y: 0.285 },
+      elbowR: { x: 0.552, y: 0.390 },
+      handR: { x: 0.538, y: 0.545 },
+      armRadius: 0.052,
+      shoulderRadius: 0.056,
+      elbowRadius: 0.060,
+      handRadius: 0.036,
+      tPose: false,
+      hipY: 0.555,
+      legSplitX: 0.50,
+      kneeL: { x: 0.51, y: 0.685 },
+      ankleL: { x: 0.54, y: 0.88 },
+      kneeR: { x: 0.51, y: 0.685 },
+      ankleR: { x: 0.54, y: 0.88 },
+    },
+    right: {
+      profile: 'side',
+      face: { x: 0.55, y: 0.155 },
+      neck: { x: 0.50, y: 0.22 },
+      shoulderL: { x: 0.454, y: 0.285 },
+      elbowL: { x: 0.458, y: 0.390 },
+      handL: { x: 0.470, y: 0.545 },
+      shoulderR: { x: 0.454, y: 0.285 },
+      elbowR: { x: 0.458, y: 0.390 },
+      handR: { x: 0.470, y: 0.545 },
+      armRadius: 0.052,
+      shoulderRadius: 0.056,
+      elbowRadius: 0.060,
+      handRadius: 0.036,
+      tPose: false,
+      hipY: 0.555,
+      legSplitX: 0.50,
+      kneeL: { x: 0.50, y: 0.685 },
+      ankleL: { x: 0.47, y: 0.88 },
+      kneeR: { x: 0.50, y: 0.685 },
+      ankleR: { x: 0.47, y: 0.88 },
+    },
   };
 }
 
 function withBuiltinSprites(list) {
   return list.map((skin) => ({
     ...skin,
-    sprites: skin.sprites || { front: skin.spriteUrl, left: null, right: null, leftBody: null, rightBody: null },
+    sprites: skin.sprites || { front: skin.spriteUrl, left: null, right: null, leftBody: null, rightBody: null, leftArm: null, rightArm: null },
   }));
 }
 
@@ -96,207 +187,277 @@ function getBuiltinSkins() {
   return withBuiltinSprites([
     // ---------- CURRENT DEFAULT ----------
     {
-      id: 'capri-default',
-      name: 'Capri (Güncel · v0.4.3)',
-      characterName: 'Capri',
+      id: 'miyora-default',
+      name: 'Miyora (Varsayılan · Tam Rig)',
+      characterName: 'Miyora',
       category: 'current',
-      badge: 'GÜNCEL · v0.4.3',
+      badge: 'VARSAYILAN · v1.0',
       commit: 'HEAD',
-      author: 'mochiiwuff',
-      description: 'Güncel tam donanımlı Capri. Çift aynalı rig kolları, keskin anime yüz ifadeleri, sıcak kırmızı + neon yeşil renk parlatması ve ekran tutan intro.',
-      rigMode: 'capri',
-      spriteUrl: appUrl('assets/capri/capri-full.png'),
-      previewUrl: appUrl('assets/capri/capri-full.png'),
-      portraitUrl: appUrl('assets/capri/face-smug.png'),
-      faces: defaultFaces(),
-      cutins: defaultCutins(),
-      shader: {
-        grade: 1,
-        sparkle: 1,
-        hueShift: 0,
-        rim: [...DEFAULT_RIM],
-      },
-      accent: '#ff2152',
-      persona: '',
-      builtin: true,
-    },
-
-    // ---------- PREVIOUS HISTORICAL SKINS ----------
-    {
-      id: 'capri-v01-classic',
-      name: 'Capri Klasik (İlk Kesim · v0.1.0)',
-      characterName: 'Capri',
-      category: 'previous',
-      badge: 'ÖNCEKİ · v0.1.0 (17aba36)',
-      commit: '17aba36',
-      author: 'mochiiwuff',
-      description: 'İlk yayınlanan orijinal Capri silüeti (`capri-cutout.png`). Aynalanmış kol yerine orijinal aşağı sarkan sağ kol korunur; panel portresinde ilk klasik `capri-face.png` kullanılır.',
-      rigMode: 'classic',
-      spriteUrl: appUrl('assets/capri/capri-cutout.png'),
-      previewUrl: appUrl('assets/capri/capri-cutout.png'),
-      portraitUrl: appUrl('assets/capri/capri-face.png'),
-      faces: classicFaces(),
-      cutins: defaultCutins(),
-      shader: {
-        grade: 1,
-        sparkle: 1,
-        hueShift: 0,
-        rim: [...DEFAULT_RIM],
-      },
-      accent: '#ff2152',
-      persona: '',
-      builtin: true,
-    },
-    {
-      id: 'capri-v01-raw',
-      name: 'Capri Ham Kesim (Orijinal Palet)',
-      characterName: 'Capri',
-      category: 'previous',
-      badge: 'ÖNCEKİ · HAM PALET (428eb59)',
-      commit: '428eb59',
-      author: 'mochiiwuff',
-      description: 'WebGL neon renk yükseltmesi (`uGrade`) ve parıltı (`uSparkle`) uygulanmadan orijinal koyu bordo ve zümrüt kesim renkleriyle Capri.',
-      rigMode: 'capri',
-      spriteUrl: appUrl('assets/capri/capri-full.png'),
-      previewUrl: appUrl('assets/capri/capri-full.png'),
-      portraitUrl: appUrl('assets/capri/capri-face.png'),
+      author: 'Miyora Studio',
+      description: 'Tam donanımlı Miyora. Ön, sol ve sağ açı iskelet rigi, 8 yüz ifadesi, 5 cut-in şeridi, sıcak amber ışık hattı ve ekran tutan açılış introsu.',
+      rigMode: 'rigged',
+      spriteUrl: appUrl('assets/miyora/sprite-front.png'),
+      previewUrl: appUrl('assets/miyora/sprite-front.png'),
+      portraitUrl: appUrl('assets/miyora/face-default.png'),
+      sprites: miyoraSprites(),
+      rig: miyoraRig(),
       faces: defaultFaces(),
       cutins: defaultCutins(),
       shader: {
         grade: 0,
-        sparkle: 0,
-        hueShift: 0,
-        rim: [0.35, 0.18, 0.72],
-      },
-      accent: '#b51d4a',
-      persona: '',
-      builtin: true,
-    },
-    {
-      id: 'capri-v02-retro',
-      name: 'Capri Retro Show (v0.2 · 89f339d)',
-      characterName: 'Capri',
-      category: 'previous',
-      badge: 'ÖNCEKİ · v0.2 (89f339d / f28a0bd)',
-      commit: 'f28a0bd',
-      author: 'mochiiwuff',
-      description: 'İlk animasyon karelerinden kesilen eski portreler (`portrait-alert/done/error`, v1 `face-*.png` ve v1 `cutin-*.png` seti) ile klasik yumuşak renk tonlaması.',
-      rigMode: 'capri',
-      spriteUrl: appUrl('assets/capri/capri-full.png'),
-      previewUrl: appUrl('assets/capri/capri-full.png'),
-      portraitUrl: appUrl('assets/skins/capri-v02-retro/face-many.png'),
-      faces: retroFaces(),
-      cutins: retroCutins(),
-      shader: {
-        grade: 0.85,
-        sparkle: 1,
+        sparkle: 0.18,
         hueShift: 0,
         rim: [...DEFAULT_RIM],
       },
-      accent: '#ff3366',
-      persona: '',
-      builtin: true,
-    },
-    {
-      id: 'capri-v03-strip',
-      name: 'Capri Köşe İntrosu (v0.3 · 0ff02fb)',
-      characterName: 'Capri',
-      category: 'previous',
-      badge: 'ÖNCEKİ · v0.3 (0ff02fb)',
-      commit: '0ff02fb',
-      author: 'mochiiwuff',
-      description: 'Ekranı kavrayan introdan önceki dönem. Keskinleştirilmiş yüzler ve arşivlenmiş eski köşe yüz şeridi (`intro-face.webp`) ile klasik görünüm.',
-      rigMode: 'classic',
-      spriteUrl: appUrl('assets/capri/capri-cutout.png'),
-      previewUrl: appUrl('assets/capri/capri-cutout.png'),
-      portraitUrl: appUrl('assets/capri/face-look.png'),
-      stripPreviewUrl: appUrl('assets/skins/capri-v03-strip/intro-face.webp'),
-      faces: defaultFaces(),
-      cutins: defaultCutins(),
-      shader: {
-        grade: 1,
-        sparkle: 0.85,
-        hueShift: 0,
-        rim: [0.42, 0.2, 0.95],
-      },
-      accent: '#36ff7a',
+      accent: '#f0b94a',
       persona: '',
       builtin: true,
     },
 
-    // ---------- BUILT-IN CYBERPUNK THEME VARIANTS ----------
+    // ---------- BUILT-IN MIYORA COLOR SKINS ----------
     {
-      id: 'capri-netrunner',
-      name: 'Netrunner Cyan',
-      characterName: 'Capri',
+      id: 'miyora-sakura',
+      name: 'Miyora · Sakura Blossom',
+      characterName: 'Miyora',
       category: 'variant',
-      badge: 'VARYANT · CYAN',
+      badge: 'RENK · SAKURA',
       commit: 'theme',
-      author: 'Capri Studio',
-      description: 'Neon camgöbeği (cyan) yele, elektrik sarısı maske ve mavi-cyan kenar çizgisiyle Netrunner / Icebreaker varyantı.',
-      rigMode: 'capri',
-      spriteUrl: appUrl('assets/capri/capri-full.png'),
-      previewUrl: appUrl('assets/capri/capri-full.png'),
-      portraitUrl: appUrl('assets/capri/face-smug.png'),
-      faces: defaultFaces(),
-      cutins: defaultCutins(),
+      author: 'Miyora Studio',
+      description: 'Pastel kiraz çiçeği pembe saç, gül kırmızısı gözler, mürdüm-vişne ceket ve pudra krem detaylarla Sakura Miyora.',
+      rigMode: 'rigged',
+      ...miyoraColorAssets('sakura', 'face-laugh.webp'),
+      rig: miyoraRig(),
       shader: {
-        grade: 1,
-        sparkle: 1,
-        hueShift: 0.52,
-        rim: [0.05, 0.82, 1.0],
+        grade: 0,
+        sparkle: 0.30,
+        hueShift: 0,
+        rim: [1.0, 0.50, 0.72],
       },
-      accent: '#00e5ff',
+      accent: '#ff7eb8',
       persona: '',
       builtin: true,
     },
     {
-      id: 'capri-relic',
-      name: 'Relic Gold',
-      characterName: 'Capri',
+      id: 'miyora-crimson',
+      name: 'Miyora · Crimson Eclipse',
+      characterName: 'Miyora',
       category: 'variant',
-      badge: 'VARYANT · GOLD',
+      badge: 'RENK · KRİMZON',
       commit: 'theme',
-      author: 'Capri Studio',
-      description: 'Altın-amber yele ve parlak turuncu dış çizgiyle Arasaka Relic enerji varyantı.',
-      rigMode: 'capri',
-      spriteUrl: appUrl('assets/capri/capri-full.png'),
-      previewUrl: appUrl('assets/capri/capri-full.png'),
-      portraitUrl: appUrl('assets/capri/face-laugh.png'),
-      faces: defaultFaces(),
-      cutins: defaultCutins(),
+      author: 'Miyora Studio',
+      description: 'Yakut kızılı saç, parlayan kırmızı gözler ve koyu bordo sokak ceketiyle ateşli Crimson Miyora.',
+      rigMode: 'rigged',
+      ...miyoraColorAssets('crimson', 'face-smug.webp'),
+      rig: miyoraRig(),
       shader: {
-        grade: 1,
-        sparkle: 1,
-        hueShift: 0.13,
-        rim: [1.0, 0.65, 0.08],
+        grade: 0,
+        sparkle: 0.28,
+        hueShift: 0,
+        rim: [0.98, 0.30, 0.36],
       },
-      accent: '#ffb300',
+      accent: '#fa4d5c',
       persona: '',
       builtin: true,
     },
     {
-      id: 'capri-ghost',
-      name: 'Blackwall Ghost',
-      characterName: 'Capri',
+      id: 'miyora-midnight',
+      name: 'Miyora · Midnight Sapphire',
+      characterName: 'Miyora',
       category: 'variant',
-      badge: 'VARYANT · VIOLET',
+      badge: 'RENK · SAFİR',
       commit: 'theme',
-      author: 'Capri Studio',
-      description: 'Blackwall moru yele ve yüksek kontrast neon kenarlarla derin siber uzay hayalet varyantı.',
-      rigMode: 'capri',
-      spriteUrl: appUrl('assets/capri/capri-full.png'),
-      previewUrl: appUrl('assets/capri/capri-full.png'),
-      portraitUrl: appUrl('assets/capri/face-many.png'),
+      author: 'Miyora Studio',
+      description: 'Safir gece mavisi saç, parlayan gök mavisi gözler, lacivert ceket ve ay ışığı beyazı detaylarla Midnight Miyora.',
+      rigMode: 'rigged',
+      ...miyoraColorAssets('midnight', 'face-calm.webp'),
+      rig: miyoraRig(),
+      shader: {
+        grade: 0,
+        sparkle: 0.32,
+        hueShift: 0,
+        rim: [0.42, 0.67, 1.0],
+      },
+      accent: '#6baaff',
+      persona: '',
+      builtin: true,
+    },
+    {
+      id: 'miyora-emerald',
+      name: 'Miyora · Emerald Mint',
+      characterName: 'Miyora',
+      category: 'variant',
+      badge: 'RENK · ZÜMRÜT',
+      commit: 'theme',
+      author: 'Miyora Studio',
+      description: 'Zümrüt-nane yeşili saç, canlı yeşim gözler, derin orman yeşili ceket ve ferah mint detaylarla Emerald Miyora.',
+      rigMode: 'rigged',
+      ...miyoraColorAssets('emerald', 'face-look.webp'),
+      rig: miyoraRig(),
+      shader: {
+        grade: 0,
+        sparkle: 0.28,
+        hueShift: 0,
+        rim: [0.28, 0.89, 0.60],
+      },
+      accent: '#47e399',
+      persona: '',
+      builtin: true,
+    },
+    {
+      id: 'miyora-amethyst',
+      name: 'Miyora · Amethyst Phantom',
+      characterName: 'Miyora',
+      category: 'variant',
+      badge: 'RENK · AMETİST',
+      commit: 'theme',
+      author: 'Miyora Studio',
+      description: 'Ametist-lavanta saç, menekşe gözler, kraliyet moru ceket ve yumuşak lila tonlarıyla mistik Amethyst Miyora.',
+      rigMode: 'rigged',
+      ...miyoraColorAssets('amethyst', 'face-smug.webp'),
+      rig: miyoraRig(),
+      shader: {
+        grade: 0,
+        sparkle: 0.34,
+        hueShift: 0,
+        rim: [0.71, 0.48, 1.0],
+      },
+      accent: '#b57aff',
+      persona: '',
+      builtin: true,
+    },
+    {
+      id: 'miyora-frost',
+      name: 'Miyora · Arctic Frost',
+      characterName: 'Miyora',
+      category: 'variant',
+      badge: 'RENK · BUZ',
+      commit: 'theme',
+      author: 'Miyora Studio',
+      description: 'Platin gümüş-beyaz saç, buzul turkuaz gözler, soğuk çelik mavisi ceket ve kar beyazı detaylarla Frost Miyora.',
+      rigMode: 'rigged',
+      ...miyoraColorAssets('frost', 'face-calm.webp'),
+      rig: miyoraRig(),
+      shader: {
+        grade: 0,
+        sparkle: 0.42,
+        hueShift: 0,
+        rim: [0.52, 0.90, 1.0],
+      },
+      accent: '#84e6ff',
+      persona: '',
+      builtin: true,
+    },
+    {
+      id: 'miyora-cyber',
+      name: 'Miyora · Neon Cyan',
+      characterName: 'Miyora',
+      category: 'variant',
+      badge: 'RENK · NEON',
+      commit: 'theme',
+      author: 'Miyora Studio',
+      description: 'Turkuaz saç, elektrik cyan gözler, koyu petrol ceket ve neon parıltıyla Neon Cyan Miyora.',
+      rigMode: 'rigged',
+      ...miyoraColorAssets('cyber', 'face-look.webp'),
+      rig: miyoraRig(),
+      shader: {
+        grade: 0,
+        sparkle: 0.36,
+        hueShift: 0,
+        rim: [0.18, 0.91, 1.0],
+      },
+      accent: '#2ee8ff',
+      persona: '',
+      builtin: true,
+    },
+    {
+      id: 'miyora-sunset',
+      name: 'Miyora · Sunset Amber',
+      characterName: 'Miyora',
+      category: 'variant',
+      badge: 'RENK · TURUNCU',
+      commit: 'theme',
+      author: 'Miyora Studio',
+      description: 'Bakır-sonbahar saç, sıcak kehribar gözler, koyu espresso-bronz ceket ve şeftali krem detaylarla Sunset Miyora.',
+      rigMode: 'rigged',
+      ...miyoraColorAssets('sunset', 'face-default.webp'),
+      rig: miyoraRig(),
+      shader: {
+        grade: 0,
+        sparkle: 0.28,
+        hueShift: 0,
+        rim: [1.0, 0.59, 0.28],
+      },
+      accent: '#ff9647',
+      persona: '',
+      builtin: true,
+    },
+    {
+      id: 'miyora-rose',
+      name: 'Miyora · Warm Rose',
+      characterName: 'Miyora',
+      category: 'variant',
+      badge: 'RENK · GÜL',
+      commit: 'theme',
+      author: 'Miyora Studio',
+      description: 'Gül altını saç, sıcak mercan gözler, gül-kakao ceket ve şeftali krem detaylarla Warm Rose Miyora.',
+      rigMode: 'rigged',
+      ...miyoraColorAssets('rose', 'face-laugh.webp'),
+      rig: miyoraRig(),
+      shader: {
+        grade: 0,
+        sparkle: 0.25,
+        hueShift: 0,
+        rim: [0.96, 0.61, 0.52],
+      },
+      accent: '#f59c84',
+      persona: '',
+      builtin: true,
+    },
+    {
+      id: 'miyora-starlight',
+      name: 'Miyora · Starlight Gold',
+      characterName: 'Miyora',
+      category: 'variant',
+      badge: 'RENK · ALTIN',
+      commit: 'theme',
+      author: 'Miyora Studio',
+      description: 'Şampanya sarısı saç, parlayan yıldız altını gözler, obsidyen-altın ceket ve yoğun parıltı efektli Starlight Miyora.',
+      rigMode: 'rigged',
+      ...miyoraColorAssets('starlight', 'face-smug.webp'),
+      rig: miyoraRig(),
+      shader: {
+        grade: 0,
+        sparkle: 0.55,
+        hueShift: 0,
+        rim: [1.0, 0.84, 0.42],
+      },
+      accent: '#ffd978',
+      persona: '',
+      builtin: true,
+    },
+    {
+      id: 'miyora-soft',
+      name: 'Miyora · Sade Mod (Custom)',
+      characterName: 'Miyora',
+      category: 'variant',
+      badge: 'VARYANT · SADE',
+      commit: 'theme',
+      author: 'Miyora Studio',
+      description: 'İskelet deformasyonu olmadan yalnızca yumuşak nefes alma ve salınım efektleriyle klasik Miyora görünümü.',
+      rigMode: 'custom',
+      spriteUrl: appUrl('assets/miyora/sprite-front.png'),
+      previewUrl: appUrl('assets/miyora/sprite-front.png'),
+      portraitUrl: appUrl('assets/miyora/face-look.png'),
+      sprites: miyoraSprites(),
       faces: defaultFaces(),
       cutins: defaultCutins(),
       shader: {
-        grade: 1,
-        sparkle: 1.2,
-        hueShift: 0.78,
-        rim: [0.85, 0.2, 1.0],
+        grade: 0,
+        sparkle: 0.1,
+        hueShift: 0,
+        rim: [...DEFAULT_RIM],
       },
-      accent: '#d500f9',
+      accent: '#e6dccb',
       persona: '',
       builtin: true,
     },
@@ -307,11 +468,11 @@ function userSkinsDir(overrideDir = null) {
   if (overrideDir) return overrideDir;
   const base = (app && typeof app.getPath === 'function')
     ? app.getPath('userData')
-    : path.join(process.env.APPDATA || process.env.HOME || '.', 'capri-desktop');
+    : path.join(process.env.APPDATA || process.env.HOME || '.', 'miyora-desktop');
   return path.join(base, 'skins');
 }
 
-const GUIDE_TEXT = `CAPRI DESKTOP — KARAKTER VE SKİN EKLEME REHBERİ
+const GUIDE_TEXT = `MIYORA DESKTOP — KARAKTER VE SKİN EKLEME REHBERİ
 ============================================================
 
 Bu klasöre kendi karakter/skin paketlerini ekleyebilirsin.
@@ -338,13 +499,13 @@ NELER YAPILMALI? (ADIM ADIM)
    • İstersen her duygu için ayrı yüz ekleyebilirsin:
      face-calm.png, face-aside.png, face-smug.png, face-wide.png,
      face-look.png, face-laugh.png, face-many.png
-3. Bu klasörün içine karakterin için yeni bir klasör aç (örn. "lucy")
+3. Bu klasörün içine karakterin için yeni bir klasör aç (örn. "luna")
    veya uygulamadaki "Karakter & Skin Yöneticisi > Yeni Karakter Ekle" sekmesini kullan.
 4. skin.json dosyasını ekle (örnek):
 
 {
   "name": "Yeni Karakterim",
-  "characterName": "Nova",
+  "characterName": "Luna",
   "author": "Adın",
   "description": "Masaüstüm için özel karakter",
   "rigMode": "custom",
@@ -355,20 +516,20 @@ NELER YAPILMALI? (ADIM ADIM)
     "right": "sprite-right.png"
   },
   "face": "face.png",
-  "persona": "Kısa, esprili ve cyberpunk tarzda konuş.",
+  "persona": "Sıcak, esprili ve enerjik bir masaüstü dostu gibi konuş.",
   "shader": {
     "grade": 0,
     "sparkle": 0,
     "hueShift": 0,
-    "rim": [0.48, 0.24, 1.0]
+    "rim": [0.94, 0.73, 0.29]
   }
 }
 
 RIG MODLARI:
   • "custom"  -> Kendi karakterin için EN UYGUN mod! Görseli kesmeden tam korur,
                  nefes alma, üst gövde salınımı, oturma, glitch ve teleport efektlerini uygular.
-  • "classic" -> Capri orijinal kesim (220x420 / 240x420) uyumlu skinler için.
-  • "capri"   -> Capri aynalı kol rig'i (tools/build-sprite.py) uyumlu skinler için.
+  • "classic" -> Eski klasik kesim (220x420 / 240x420) uyumlu skinler için.
+  • "capri"   -> Eski aynalı kol rig'i uyumlu skinler için.
 
 Not: "_" ile başlayan klasörler (örn. _ornek) liste dışı bırakılır.
 `;
@@ -603,7 +764,7 @@ function discoverCustomSkins(overrideDir = null) {
     if (!spriteMatch) {
       // Fallback: first image file not starting with face-/cutin-/intro-/sprite-left/sprite-right
       const files = fs.readdirSync(folderPath).filter((f) => IMAGE_EXT.test(f));
-      const candidate = files.find((f) => !/^(face|cutin|intro|sprite-left|sprite-right|(left|right)(-body)?\.)/i.test(f)) || files[0];
+      const candidate = files.find((f) => !/^(face|cutin|intro|sprite-left|sprite-right|(left|right)(-(body|arm))?\.)/i.test(f)) || files[0];
       if (candidate) spriteMatch = resolveFileInFolder(folderPath, [candidate]);
     }
 
@@ -644,12 +805,30 @@ function discoverCustomSkins(overrideDir = null) {
       'right-body.png',
       'right-body.webp',
     ]);
+    const leftArmMatch = resolveFileInFolder(folderPath, [
+      manifest.sprites?.leftArm,
+      manifest.spriteLeftArm,
+      'sprite-left-arm.png',
+      'sprite-left-arm.webp',
+      'left-arm.png',
+      'left-arm.webp',
+    ]);
+    const rightArmMatch = resolveFileInFolder(folderPath, [
+      manifest.sprites?.rightArm,
+      manifest.spriteRightArm,
+      'sprite-right-arm.png',
+      'sprite-right-arm.webp',
+      'right-arm.png',
+      'right-arm.webp',
+    ]);
     const sprites = {
       front: spriteUrl,
       left: leftMatch ? userSkinUrl(folderName, leftMatch.file, leftMatch.mtime) : null,
       right: rightMatch ? userSkinUrl(folderName, rightMatch.file, rightMatch.mtime) : null,
       leftBody: leftBodyMatch ? userSkinUrl(folderName, leftBodyMatch.file, leftBodyMatch.mtime) : null,
       rightBody: rightBodyMatch ? userSkinUrl(folderName, rightBodyMatch.file, rightBodyMatch.mtime) : null,
+      leftArm: leftArmMatch ? userSkinUrl(folderName, leftArmMatch.file, leftArmMatch.mtime) : null,
+      rightArm: rightArmMatch ? userSkinUrl(folderName, rightArmMatch.file, rightArmMatch.mtime) : null,
     };
 
     // Resolve portrait / faces
@@ -985,7 +1164,7 @@ function createTemplateFolder(options = {}) {
   fs.mkdirSync(tplDir, { recursive: true });
   const sampleManifest = {
     name: 'Örnek Karakter',
-    characterName: 'Nova',
+    characterName: 'Luna',
     author: 'Senin Adın',
     description: 'Bu klasörü kopyala, başındaki "_" işaretini kaldır ve sprite.png ekle!',
     rigMode: 'custom',
@@ -996,12 +1175,12 @@ function createTemplateFolder(options = {}) {
       right: 'sprite-right.png',
     },
     face: 'face.png',
-    persona: 'Cyberpunk tarzında kısa, enerjik ve esprili cevaplar ver.',
+    persona: 'Sıcak, enerjik ve esprili cevaplar ver.',
     shader: {
       grade: 0,
       sparkle: 0,
       hueShift: 0,
-      rim: [0.48, 0.24, 1.0],
+      rim: [0.94, 0.73, 0.29],
     },
   };
   fs.writeFileSync(path.join(tplDir, 'skin.json'), JSON.stringify(sampleManifest, null, 2), 'utf8');

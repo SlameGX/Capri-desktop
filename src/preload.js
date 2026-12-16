@@ -1,6 +1,6 @@
 'use strict';
 
-const { contextBridge, ipcRenderer } = require('electron');
+const { contextBridge, ipcRenderer, webUtils } = require('electron');
 
 const on = (channel) => (fn) => {
   const listener = (_e, payload) => fn(payload);
@@ -79,6 +79,8 @@ contextBridge.exposeInMainWorld('host', {
   updateSkin: (id, payload) => ipcRenderer.invoke('skins:update', { id, payload }),
   deleteSkin: (id) => ipcRenderer.invoke('skins:delete', id),
   pickSkinImage: (title) => ipcRenderer.invoke('skins:pickImage', title),
+  readSkinImage: (filePath) => ipcRenderer.invoke('skins:readImage', filePath),
+  getFilePath: (file) => (webUtils && typeof webUtils.getPathForFile === 'function' ? webUtils.getPathForFile(file) : (file?.path || '')),
   skinsDir: () => ipcRenderer.invoke('skins:dir'),
   openSkinsDir: () => ipcRenderer.invoke('skins:openDir'),
   createSkinTemplate: () => ipcRenderer.invoke('skins:createTemplate'),

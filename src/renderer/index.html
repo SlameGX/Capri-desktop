@@ -3,30 +3,30 @@
 <head>
   <meta charset="utf-8">
   <meta http-equiv="Content-Security-Policy"
-        content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' capri: data:; font-src 'self'; media-src 'self' capri: blob:; connect-src 'self' capri:">
-  <title>Capri</title>
+        content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' miyora: data:; font-src 'self'; media-src 'self' miyora: blob:; connect-src 'self' miyora:">
+  <title>Miyora</title>
   <link rel="stylesheet" href="styles/capri.css">
 </head>
 <body>
   <div id="capri" class="capri">
-    <canvas id="sprite" class="capri__sprite" aria-label="Capri"></canvas>
+    <canvas id="sprite" class="capri__sprite" aria-label="Miyora"></canvas>
   </div>
 
   <canvas id="fx" class="fx" aria-hidden="true"></canvas>
   <canvas id="debug-overlay" class="debug-overlay" hidden aria-hidden="true"></canvas>
 
-  <canvas id="chip" class="chip" hidden aria-label="Capri’s biochip"></canvas>
-  <canvas id="mask" class="chip" hidden aria-label="Capri, asleep"></canvas>
+  <canvas id="chip" class="chip" hidden aria-label="Miyora’s star"></canvas>
+  <canvas id="mask" class="chip" hidden aria-label="Miyora, asleep"></canvas>
 
   <aside id="panel" class="panel" data-kind="info" hidden aria-live="polite">
     <div class="panel__frame">
       <div class="panel__plate">
         <figure class="panel__face" aria-hidden="true">
-          <img src="../../assets/capri/capri-face.png" alt="">
+          <img src="../../assets/miyora/face-default.png" alt="">
         </figure>
         <div class="panel__body">
           <header class="panel__meta">
-            <span class="panel__who">Capri</span>
+            <span class="panel__who">Miyora</span>
             <span class="panel__tag"></span>
             <span class="panel__state"></span>
             <button class="panel__minimize" type="button" title="Simge durumuna küçült" aria-label="Simge durumuna küçült" hidden>—</button>

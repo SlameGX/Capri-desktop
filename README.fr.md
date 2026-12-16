@@ -1,12 +1,12 @@
 [English](README.md) · **Français**
 
-# Capri
+# Miyora
 
-Capri, le construct du *Project Capricorn* (Cyberpunk: Edgerunners, saison 2), vit sur ton bureau
+Miyora est une compagne de bureau anime interactive qui vit sur ton écran
 et te raconte ce que fait ton IA de code, **Claude Code**, **Codex** ou **Antigravity** : elle se téléporte,
-glitche, commente chaque action, vient te chercher quand elle attend ta permission et part en vrille quand la tâche est finie.
+marche, grimpe aux murs, commente chaque action, vient te chercher quand elle attend ta permission et célèbre quand la tâche est finie.
 
-![Capri annonce que Claude a terminé](docs/done.png)
+![Miyora annonce que Claude a terminé](docs/done.png)
 
 ![Téléportation, image par image](docs/teleport.png)
 
@@ -23,7 +23,7 @@ glitche, commente chaque action, vient te chercher quand elle attend ta permissi
   ![Son intro : ses mains sur les bords, son visage contre la vitre, le coucou, elle se ragrippe](docs/intro.png)
 
 - **Pendant que Claude bosse** : un ticker au-dessus d'elle affiche l'action en cours
-  (`MODIFIE gigs.ts`, `EXÉCUTE npm test`, `CHERCHE "paginate"`…) et elle lâche des petits glyphes de données.
+  (`MODIFIE starlight.ts`, `EXÉCUTE npm test`, `CHERCHE "paginate"`…) et elle lâche des petits glyphes lumineux.
   Quand Claude lance une commande ou va sur le web, des étincelles rouges partent de ses doigts ; assise sur une fenêtre,
   elle se branche dessus et l'éclair court le long du bord.
 - **Quand Claude se tait en pleine tâche** (il réfléchit, ou un modèle local qui rame) : au bout de 15 secondes, le
@@ -175,12 +175,12 @@ Rien d'autre : elle ne voit ni ton écran ni tes fichiers.
 Clic droit sur elle › **La personnaliser…** (ou « Me personnaliser » dans son guide), un panneau à la fois, et chacun
 peut être passé :
 
-- **Comment elle t'appelle.** Elle s'en sert de temps en temps, et en revenant (« Capri en ligne. Salut, Max. »).
-- **Comment elle est**, avec tes mots (« plus taquine, et parle-moi de Night City ») : son chat suit ça. Elle reste
-  Capri.
+- **Comment elle t'appelle.** Elle s'en sert de temps en temps, et en revenant (« Miyora en ligne. Salut, Max. »).
+- **Comment elle est**, avec tes mots (« plus taquine, plus chaleureuse ») : son chat suit ça. Elle reste
+  Miyora.
 - **Des phrases à toi**, qu'elle dit de temps en temps avec les siennes quand tu cliques sur elle. Écris `{name}` dans
   l'une d'elles et elle y met ton prénom.
-- **Des choses à retenir** (ton jeu préféré, ton chat, D…) : son chat les garde en tête.
+- **Des choses à retenir** (ton jeu préféré, ton chat, ton café…) : son chat les garde en tête.
 
 Dans son chat, « appelle-moi Léa » et « souviens-toi que mon chat s'appelle Neko » marchent aussi. Tout ça reste dans
 ses réglages, sur ton PC.
@@ -191,8 +191,7 @@ Elle n'attrape la souris que sur son corps (au pixel près) : tout le reste de l
   avec elle).
 - **Glisser** : tu la déplaces.
 - **Clic** sur le panneau : il se ferme.
-- **Ctrl+Alt+C** : elle se range (dans son biochip, comme dans la série) et il ne reste d'elle que son masque, les yeux
-  fermés, en bas à gauche de l'écran. Ses yeux ne s'ouvrent que quand Claude a besoin de toi. Clique sur le masque
+- **Ctrl+Alt+C** : elle se range en petite étoile lumineuse en bas à gauche de l'écran. Ses yeux ne s'ouvrent que quand Claude a besoin de toi. Clique dessus
   (ou refais Ctrl+Alt+C) pour la faire revenir.
 - **Son menu** : clic droit sur elle (il est aussi sur son icône près de l'horloge) : téléporter, regarder le satellite,
   démo, comment ça marche, rapport de mission, lui parler, taille, son, écran, modèle IA, se balader,
@@ -205,12 +204,12 @@ système. Tu peux en choisir une autre dans son menu.
 
 ### Démarrage rapide (Windows, sans coder)
 
-1. Télécharge **`Capri-Setup-x.y.z.exe`** dans la [dernière release](https://github.com/mochiiwuff/capri-desktop/releases/latest)
+1. Télécharge **`Miyora-Setup-x.y.z.exe`** dans la dernière release
    et lance-le. Il s'installe pour ton utilisateur seulement (pas besoin d'être administrateur), ajoute un raccourci
-   sur le bureau et lance Capri. Pas besoin de Node.js ni de rien d'autre.
+   sur le bureau et lance Miyora. Pas besoin de Node.js ni de rien d'autre.
 2. L'installeur n'est pas signé (un certificat de signature, c'est payant), donc Windows SmartScreen peut afficher
    « Windows a protégé votre ordinateur » : clique sur **Informations complémentaires**, puis **Exécuter quand même**.
-3. Capri apparaît et se présente. Clique sur **Me brancher** : ça la connecte à Claude Code.
+3. Miyora apparaît et se présente. Clique sur **Me brancher** : ça la connecte à Claude Code.
 4. Ferme complètement Claude Code et rouvre-le (il lit ses hooks au début d'une session). Dès que Claude fait quelque
    chose, elle te dit **« Je vois Claude ! »** : c'est comme ça que tu sais que ça marche.
 
@@ -383,7 +382,7 @@ Le but : qu'on ait l'impression qu'elle sort de l'anime, pas d'un widget.
 - **Sa texture** : la crinière rouge est remise au rouge de la série et couverte de points blancs qui scintillent.
   Des éclats s'en détachent et dérivent.
 - **Le décalage violet** : comme dans l'anime, une copie violette décalée sous elle, sous le panneau, sous les éclats.
-- **Glitch « relic »** : tranches horizontales décalées et séparation RGB, dans la lignée des apparitions de Johnny Silverhand.
+- **Glitch stellaire** : tranches horizontales décalées et séparation chromatique lors des téléportations et impacts d'erreur.
 - **Téléportation** : charge, éclats, effondrement en ligne, et là où elle était, une fente noire avec un trait rouge
   dedans, comme dans la série. Colonne de lumière rouge vers le ciel, éclair jusqu'à la destination, ses morceaux
   (éclats de crinière et étoiles vertes de ses yeux) qui reviennent en spirale, retour avec deux *impact frames*.
@@ -440,9 +439,6 @@ factice sur la fenêtre de Capri, sans toucher au vrai, `/debug/type` écrit dan
 
 ## Crédits et droits
 
-Capri / Project Capricorn, Cyberpunk et Cyberpunk: Edgerunners appartiennent à CD PROJEKT RED, Studio Trigger et Netflix.
-Projet de fan, non commercial, sans lien avec eux. Les images du personnage dans `assets/capri/` viennent d'images de la série,
-d'une découpe faite par des fans et d'un fan art (les gros plans de son intro) ; elles ne sont **pas** couvertes par la licence MIT du code.
-Si un ayant droit veut qu'elles soient retirées, ouvre une issue.
+Le code source de Miyora Desktop est distribué sous licence MIT. Les illustrations du personnage dans `assets/miyora/` sont fournies avec l'application et ne sont pas couvertes par la licence MIT du code.
 
 Polices : Chakra Petch et JetBrains Mono, sous licence SIL Open Font License, via Fontsource.

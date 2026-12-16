@@ -1,4 +1,4 @@
-// The transmission panel next to Capri, and the one-line ticker she wears while Claude works.
+// The transmission panel next to Miyora, and the one-line ticker she wears while Claude works.
 
 import { clamp, ease, reducedMotion } from './util.js';
 
@@ -6,16 +6,16 @@ const NOISE = '▚▞▙▟░▒#%&/\\<>01XZ';
 
 // Her faces, frames of her from the show (tools/build-cutins.py). A message can ask for one;
 // otherwise it goes with what kind of message it is.
-const FACE_DIR = '../../assets/capri/';
+const FACE_DIR = '../../assets/miyora/';
 export const FACES = {
   calm: 'face-calm.png',   // watching, mouth shut
   aside: 'face-aside.png', // turned away: a sigh, thinking
-  smug: 'face-smug.png',   // the fang grin, head cocked
+  smug: 'face-smug.png',   // confident smile, head cocked
   wide: 'face-wide.png',   // eyes gone round: surprised
   look: 'face-look.png',   // looking right at you
   laugh: 'face-laugh.png', // mouth wide open
-  many: 'face-many.png',   // all her eyes on you
-  grin: 'capri-face.png',
+  many: 'face-many.png',   // focused alert gaze
+  grin: 'face-default.png',
   handshake: 'face-smug.png',
 };
 const KIND_FACE = { alert: 'many', done: 'look', error: 'laugh', work: 'calm', idle: 'calm', report: 'smug', chat: 'look' };
@@ -230,11 +230,16 @@ export class Panel {
     if (!silent) this.onMinimizeChange?.(next, { user });
   }
 
-  // Update panel portraits and speaker name when character/skin changes.
+  // Update panel portraits, speaker name, and accent tint when character/skin changes.
   setSkin(skin) {
     const fallback = Object.fromEntries(Object.entries(FACES).map(([k, v]) => [k, FACE_DIR + v]));
     this.faceMap = { ...fallback, ...(skin?.faces || {}) };
-    if (this.who) this.who.textContent = skin?.characterName || 'Capri';
+    if (this.who) this.who.textContent = skin?.characterName || 'Miyora';
+    if (skin?.id && skin.id !== 'miyora-default' && typeof skin.accent === 'string' && /^#[0-9a-f]{6}$/i.test(skin.accent)) {
+      this.el.style.setProperty('--skin-accent', skin.accent);
+    } else {
+      this.el.style.removeProperty('--skin-accent');
+    }
     this.setFace(this.currentFace || 'grin', { force: true });
   }
 
@@ -289,7 +294,7 @@ export class Panel {
       parts.push(longest);
     }
     const foot = el('footer', 'report__foot');
-    foot.append(el('span', '', report.foot), el('span', 'report__sign', 'CAPRI // PROJECT CAPRICORN'));
+    foot.append(el('span', '', report.foot), el('span', 'report__sign', 'MIYORA // DESKTOP'));
     parts.push(foot);
     this.report.replaceChildren(...parts);
 

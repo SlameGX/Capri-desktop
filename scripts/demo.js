@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 'use strict';
 
-// Plays the demo session against a running Capri, through the same HTTP bridge the hooks use.
+// Plays the demo session against a running Miyora, through the same HTTP bridge the hooks use.
 //   npm run demo           (in English)
 //   npm run demo -- fr     (or es, pt, ru)
 
@@ -30,7 +30,7 @@ function post(evt) {
     try {
       await post(evt);
     } catch {
-      console.error(`Capri is not running (nothing on 127.0.0.1:${PORT}). Start it with: npm start`);
+      console.error(`Miyora is not running (nothing on 127.0.0.1:${PORT}). Start it with: npm start`);
       process.exit(1);
     }
   }

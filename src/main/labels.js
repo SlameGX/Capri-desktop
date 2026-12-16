@@ -6,7 +6,7 @@
 const TRAY = {
   fr: {
     name: 'Français',
-    online: (port) => `Capri — à l'écoute sur ${port}`,
+    online: (port) => `Miyora — à l'écoute sur ${port}`,
     teleport: 'Téléporter', satellite: 'Regarder le satellite', demo: 'Lancer la démo', help: 'Comment ça marche ?',
     testMovement: 'Tester les mouvements', walkTest: 'Se promener', tripTest: 'Glissade et chute', fallTest: 'Chute libre', climbTest: 'Escalader le mur', slideTest: 'Glissade du mur', leapTest: 'Saut du mur (aléatoire)', leapFlipTest: 'Saut du mur — Salto', leapSpinTest: 'Saut du mur — Vrille', leapDiveTest: 'Saut du mur — Plongeon',
     report: 'Rapport de mission', talk: 'Lui parler', inspect: 'Observer le bureau', debugOverlay: 'Overlay de debug (coordonnées)',
@@ -26,7 +26,7 @@ const TRAY = {
   },
   en: {
     name: 'English',
-    online: (port) => `Capri — listening on ${port}`,
+    online: (port) => `Miyora — listening on ${port}`,
     teleport: 'Teleport', satellite: 'Look at the satellite', demo: 'Play demo', help: 'How does it work?',
     testMovement: 'Test movement', walkTest: 'Walk around', tripTest: 'Slip & fall', fallTest: 'Free fall', climbTest: 'Climb wall', slideTest: 'Wall slide', leapTest: 'Wall leap (Random)', leapFlipTest: 'Wall leap — Somersault', leapSpinTest: 'Wall leap — Spin', leapDiveTest: 'Wall leap — Dive',
     report: 'Mission report', talk: 'Talk to her', inspect: 'Inspect desktop', debugOverlay: 'Debug overlay (coordinates)',
@@ -46,7 +46,7 @@ const TRAY = {
   },
   es: {
     name: 'Español',
-    online: (port) => `Capri — escuchando en ${port}`,
+    online: (port) => `Miyora — escuchando en ${port}`,
     teleport: 'Teletransportar', satellite: 'Mirar el satélite', demo: 'Ver la demo', help: '¿Cómo funciona?',
     testMovement: 'Probar movimientos', walkTest: 'Pasear', tripTest: 'Tropezar y caer', fallTest: 'Caída libre', climbTest: 'Escalar la pared', slideTest: 'Deslizarse por la pared', leapTest: 'Salto de pared (Aleatorio)', leapFlipTest: 'Salto de pared — Voltereta', leapSpinTest: 'Salto de pared — Giro', leapDiveTest: 'Salto de pared — Picado',
     report: 'Informe de misión', talk: 'Hablar con ella', inspect: 'Inspeccionar escritorio', debugOverlay: 'Overlay de depuración (coordenadas)',
@@ -66,7 +66,7 @@ const TRAY = {
   },
   pt: {
     name: 'Português (Brasil)',
-    online: (port) => `Capri — ouvindo na porta ${port}`,
+    online: (port) => `Miyora — ouvindo na porta ${port}`,
     teleport: 'Teletransportar', satellite: 'Olhar o satélite', demo: 'Ver a demo', help: 'Como funciona?',
     testMovement: 'Testar movimentos', walkTest: 'Passear', tripTest: 'Tropeçar e cair', fallTest: 'Queda livre', climbTest: 'Escalar a parede', slideTest: 'Deslizar pela parede', leapTest: 'Salto da parede (Aleatório)', leapFlipTest: 'Salto da parede — Cambalhota', leapSpinTest: 'Salto da parede — Giro', leapDiveTest: 'Salto da parede — Mergulho',
     report: 'Relatório de missão', talk: 'Falar com ela', inspect: 'Inspecionar área de trabalho', debugOverlay: 'Overlay de depuração (coordenadas)',
@@ -86,7 +86,7 @@ const TRAY = {
   },
   ru: {
     name: 'Русский',
-    online: (port) => `Capri — слушаю порт ${port}`,
+    online: (port) => `Miyora — слушаю порт ${port}`,
     teleport: 'Телепортироваться', satellite: 'Посмотреть на спутник', demo: 'Запустить демо', help: 'Как это работает?',
     testMovement: 'Тест движений', walkTest: 'Пройтись', tripTest: 'Поскользнуться и упасть', fallTest: 'Свободное падение', climbTest: 'Залезть на стену', slideTest: 'Скольжение по стене', leapTest: 'Прыжок со стены (Случайно)', leapFlipTest: 'Прыжок со стены — Сальто', leapSpinTest: 'Прыжок со стены — Вращение', leapDiveTest: 'Прыжок со стены — Нырок',
     report: 'Отчёт о миссиях', talk: 'Поговорить с ней', inspect: 'Осмотреть рабочий стол', debugOverlay: 'Отладочный оверлей (координаты)',

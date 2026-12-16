@@ -30,13 +30,13 @@ const demoSteps = require('../../scripts/demo-sequence');
 
 const ROOT = path.resolve(__dirname, '..', '..');
 const DEV = process.argv.includes('--dev');
-const PORT = Number(process.env.CAPRI_PORT) || 47823;
+const PORT = Number(process.env.MIYORA_PORT || process.env.CAPRI_PORT) || 47823;
 const SOUND_EXT = /\.(mp3|wav|ogg|m4a)$/i;
 
 const OLLAMA_SITE = 'https://ollama.com';
 
 protocol.registerSchemesAsPrivileged([
-  { scheme: 'capri', privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true } },
+  { scheme: 'miyora', privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true } },
 ]);
 
 let overlay = null;
@@ -68,7 +68,7 @@ function saveMemory(patch) {
   try {
     fs.writeFileSync(memoryFile(), JSON.stringify({ ...readMemory(), ...patch }));
   } catch (err) {
-    console.error('[capri] could not save her memory:', err.message);
+    console.error('[miyora] could not save her memory:', err.message);
   }
 }
 function forgetChats() {
@@ -77,11 +77,11 @@ function forgetChats() {
   sendCommand('forget');
 }
 
-// capri://app/...                 -> files of this repo
-// capri://app/__userskins__/...   -> the user's custom character skins (same-origin for WebGL & Canvas!)
-// capri://usersounds/...          -> the user's own sound overrides
+// miyora://app/...                 -> files of this repo
+// miyora://app/__userskins__/...   -> the user's custom character skins (same-origin for WebGL & Canvas!)
+// miyora://usersounds/...          -> the user's own sound overrides
 function serveProtocol() {
-  protocol.handle('capri', (request) => {
+  protocol.handle('miyora', (request) => {
     const url = new URL(request.url);
     const decodedPath = decodeURIComponent(url.pathname);
     let base = ROOT;
@@ -134,7 +134,7 @@ function rearmOverlay() {
   overlay.setAlwaysOnTop(true, 'screen-saver');
   fitOverlay();
   sendCommand('rearmed'); // click-through again: she waits for the pointer to be on her
-  console.log('[capri] mouse hook set up again');
+  console.log('[miyora] mouse hook set up again');
 }
 
 // Back on top of everything, the taskbar included (it comes up over her when it's clicked). Twice:
@@ -178,7 +178,7 @@ function createOverlay() {
 
   overlay.setAlwaysOnTop(true, 'screen-saver');
   overlay.setIgnoreMouseEvents(true, { forward: true });
-  overlay.loadURL('capri://app/src/renderer/index.html');
+  overlay.loadURL('miyora://app/src/renderer/index.html');
   // always shown: put away, she's still there as her biochip in the corner. Sized again first:
   // Windows keeps a new window inside the work area, and resting on the taskbar it covers it too.
   overlay.once('ready-to-show', () => {
@@ -186,14 +186,14 @@ function createOverlay() {
     overlay.showInactive();
   });
   overlay.webContents.on('render-process-gone', (_e, details) => {
-    console.error('[capri] renderer gone:', details.reason);
+    console.error('[miyora] renderer gone:', details.reason);
   });
   if (DEV) {
     overlay.webContents.on('console-message', (e) => {
       const { level, message, lineNumber, sourceId } = e;
       console.log(`[renderer:${level}] ${message} (${String(sourceId).split('/').pop()}:${lineNumber})`);
     });
-    if (process.env.CAPRI_DEVTOOLS) overlay.webContents.openDevTools({ mode: 'detach' });
+    if (process.env.MIYORA_DEVTOOLS || process.env.CAPRI_DEVTOOLS) overlay.webContents.openDevTools({ mode: 'detach' });
   }
 }
 
@@ -234,11 +234,11 @@ function playDemo() {
 // During the demo, a little fake terminal for her to sit on and take over (window tracking is
 // Windows only, so only there). Opened without stealing focus; closing it drops her off it.
 let demoWin = null;
-const DEMO_TERMINAL = `<body style="margin:0;background:#14101c;color:#8f8aa3;font:13px/1.7 Consolas,monospace;padding:14px 18px">
-<div style="color:#36ff7a">PS C:\\night-city-api&gt; npm test -- gigs</div>
-<div>&nbsp;&nbsp;GET /gigs</div><div style="color:#36ff7a">&nbsp;&nbsp;&nbsp;&nbsp;✓ returns 20 items per page</div>
-<div style="color:#36ff7a">&nbsp;&nbsp;&nbsp;&nbsp;✓ paginates with a cursor</div><div style="color:#36ff7a">&nbsp;&nbsp;&nbsp;&nbsp;✓ rejects a bad cursor</div>
-<div>&nbsp;&nbsp;6 passing (212ms)</div><div style="color:#36ff7a">PS C:\\night-city-api&gt; _</div></body>`;
+const DEMO_TERMINAL = `<body style="margin:0;background:#161419;color:#b0a392;font:13px/1.7 Consolas,monospace;padding:14px 18px">
+<div style="color:#f0b94a">PS C:\\miyora-workspace&gt; npm test -- starlight</div>
+<div>&nbsp;&nbsp;GET /starlight</div><div style="color:#ffe394">&nbsp;&nbsp;&nbsp;&nbsp;✓ returns 20 items per page</div>
+<div style="color:#ffe394">&nbsp;&nbsp;&nbsp;&nbsp;✓ paginates with a cursor</div><div style="color:#ffe394">&nbsp;&nbsp;&nbsp;&nbsp;✓ rejects a bad cursor</div>
+<div>&nbsp;&nbsp;6 passing (212ms)</div><div style="color:#f0b94a">PS C:\\miyora-workspace&gt; _</div></body>`;
 
 function demoWindow(open) {
   demoWin?.destroy();
@@ -247,7 +247,7 @@ function demoWindow(open) {
   const b = overlay.getBounds();
   demoWin = new BrowserWindow({
     x: Math.round(b.x + b.width * 0.5 - 310), y: Math.round(b.y + b.height * 0.42), width: 620, height: 300,
-    show: false, alwaysOnTop: true, title: 'night-city-api — npm test', backgroundColor: '#14101c', autoHideMenuBar: true,
+    show: false, alwaysOnTop: true, title: 'miyora-workspace — npm test', backgroundColor: '#161419', autoHideMenuBar: true,
   });
   demoWin.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(DEMO_TERMINAL)}`);
   demoWin.once('ready-to-show', () => demoWin?.showInactive());
@@ -293,14 +293,14 @@ function openSkinsManager() {
     return;
   }
   skinsWin = new BrowserWindow({
-    width: 1020,
-    height: 760,
-    minWidth: 740,
-    minHeight: 540,
-    title: 'Capri // Karakter & Skin Yöneticisi',
-    backgroundColor: '#120e1a',
+    width: 1140,
+    height: 780,
+    minWidth: 860,
+    minHeight: 600,
+    title: 'Miyora // Karakter & Skin Stüdyosu',
+    backgroundColor: '#121015',
     autoHideMenuBar: true,
-    icon: path.join(ROOT, 'assets', 'icons', 'capri.png'),
+    icon: path.join(ROOT, 'assets', 'icons', 'miyora.png'),
     webPreferences: {
       preload: path.join(__dirname, '..', 'preload.js'),
       contextIsolation: true,
@@ -308,7 +308,7 @@ function openSkinsManager() {
       sandbox: true,
     },
   });
-  skinsWin.loadURL('capri://app/src/renderer/skins.html');
+  skinsWin.loadURL('miyora://app/src/renderer/skins.html');
   skinsWin.on('closed', () => { skinsWin = null; });
 }
 
@@ -388,10 +388,10 @@ function rebuildTray() {
           { label: t.skinsManager, click: openSkinsManager },
           { type: 'separator' },
           ...currentSkins.map(toRadio),
-          {
+          ...(previousSkins.length ? [{
             label: t.skinsPrevious,
             submenu: previousSkins.map(toRadio),
-          },
+          }] : []),
           {
             label: t.skinsVariants,
             submenu: variantSkins.map(toRadio),
@@ -631,7 +631,7 @@ async function chatWithFallback(cfg, messages, send, signal, streamed) {
     model = pickModel(cfg) || cfg.chatModel || chatModels?.[0];
   }
   if (!model) {
-    throw new Error('Bir model seçilmedi veya bulunamadı. Lütfen Capri ayarlarından bir model seçin.');
+    throw new Error('Bir model seçilmedi veya bulunamadı. Lütfen Miyora ayarlarından bir model seçin.');
   }
   const tried = new Set();
   let busy = 0;
@@ -682,7 +682,7 @@ function promptTelegramToken() {
     return;
   }
   const currentToken = cfg.telegram?.token || '';
-  const ps = `Add-Type -AssemblyName Microsoft.VisualBasic; [Microsoft.VisualBasic.Interaction]::InputBox('Telegram bot tokeninizi girin (@BotFather\\'dan aldığınız token):', 'Capri Telegram Bot', '${currentToken.replace(/'/g, "''")}')`;
+  const ps = `Add-Type -AssemblyName Microsoft.VisualBasic; [Microsoft.VisualBasic.Interaction]::InputBox('Telegram bot tokeninizi girin (@BotFather\\'dan aldığınız token):', 'Miyora Telegram Bot', '${currentToken.replace(/'/g, "''")}')`;
   execFile('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', ps], (err, out) => {
     if (err) return;
     const token = out.trim();
@@ -690,7 +690,7 @@ function promptTelegramToken() {
       updateConfig({ telegram: { token, enabled: true } });
       dialog.showMessageBox({
         type: 'info',
-        title: 'Capri Telegram Bot',
+        title: 'Miyora Telegram Bot',
         message: 'Token kaydedildi!\n\nŞimdi telefonunuzdan botunuza bağlanmak için menüden "Telefonu Eşle (PIN Kodu)" seçeneğini tıklayın.',
       });
     }
@@ -702,7 +702,7 @@ function triggerTelegramPairing() {
   if (!cfg.telegram?.token) {
     dialog.showMessageBox({
       type: 'warning',
-      title: 'Capri Telegram Bot',
+      title: 'Miyora Telegram Bot',
       message: 'Önce bot tokenini ayarlamalısınız!\nMenüden "Bot Tokenini Ayarla..." seçeneğine tıklayın.',
     });
     return;
@@ -715,7 +715,7 @@ function triggerTelegramPairing() {
 
   dialog.showMessageBox({
     type: 'info',
-    title: 'Capri Telegram Eşleştirme',
+    title: 'Miyora Telegram Eşleştirme',
     message: `Telegram Eşleştirme Kodunuz:\n\n👉  ${pin}  👈\n\nTelefonunuzda Telegram'ı açın ve botunuza şu mesajı gönderin:\n\n/pair ${pin}   (veya /start ${pin})\n\nBu kod 10 dakika geçerlidir. Kod girildikten sonra bot SADECE sizin mesajlarınıza cevap verecektir.`,
   });
 }
@@ -723,7 +723,7 @@ function triggerTelegramPairing() {
 function createTray() {
   const icon = nativeImage.createFromPath(path.join(ROOT, 'assets', 'icons', 'tray.png'));
   tray = new Tray(icon);
-  tray.setToolTip('Capri');
+  tray.setToolTip('Miyora');
   tray.on('click', () => sendCommand('status'));
   rebuildTray();
 }
@@ -845,6 +845,23 @@ function registerIpc() {
     const mime = ext === 'webp' ? 'image/webp' : (ext === 'jpg' || ext === 'jpeg') ? 'image/jpeg' : 'image/png';
     const dataUrl = `data:${mime};base64,${fs.readFileSync(filePath).toString('base64')}`;
     return { filePath, name: path.basename(filePath), dataUrl };
+  });
+  ipcMain.handle('skins:readImage', async (_e, filePath) => {
+    try {
+      const clean = String(filePath || '').trim();
+      if (!clean || !fs.existsSync(clean) || !fs.statSync(clean).isFile()) {
+        return { ok: false, error: 'Dosya bulunamadı.' };
+      }
+      if (!/\.(png|webp|jpe?g)$/i.test(clean)) {
+        return { ok: false, error: 'Yalnızca PNG, WEBP veya JPG dosyaları desteklenir.' };
+      }
+      const ext = path.extname(clean).toLowerCase().replace('.', '');
+      const mime = ext === 'webp' ? 'image/webp' : (ext === 'jpg' || ext === 'jpeg') ? 'image/jpeg' : 'image/png';
+      const dataUrl = `data:${mime};base64,${fs.readFileSync(clean).toString('base64')}`;
+      return { ok: true, filePath: clean, name: path.basename(clean), dataUrl };
+    } catch (err) {
+      return { ok: false, error: err.message };
+    }
   });
   ipcMain.handle('skins:dir', () => skins.ensureSkinsDir());
   ipcMain.handle('skins:openDir', () => {
@@ -980,7 +997,7 @@ function registerIpc() {
     try {
       return fs.readdirSync(userSoundsDir())
         .filter((f) => SOUND_EXT.test(f))
-        .map((f) => ({ name: f.replace(SOUND_EXT, '').toLowerCase(), url: `capri://usersounds/${encodeURIComponent(f)}` }));
+        .map((f) => ({ name: f.replace(SOUND_EXT, '').toLowerCase(), url: `miyora://usersounds/${encodeURIComponent(f)}` }));
     } catch {
       return [];
     }
@@ -1075,7 +1092,7 @@ async function debugHandler(route, body) {
       const b = overlay.getBounds();
       const win = new BrowserWindow({
         x: b.x + (body.x ?? 300), y: b.y + (body.y ?? 380), width: body.w ?? 720, height: body.h ?? 380,
-        show: false, alwaysOnTop: true, title: `Capri test window ${id}`, backgroundColor: '#1b1726',
+        show: false, alwaysOnTop: true, title: `Miyora test window ${id}`, backgroundColor: '#1b181f',
       });
       win.loadURL('data:text/html,<body style="background:%231b1726"></body>');
       win.showInactive();
@@ -1132,7 +1149,7 @@ function applyRender() {
     app.commandLine.appendSwitch('enable-unsafe-swiftshader'); // her drawing still needs WebGL, done on the CPU
   }
   // --dev: what Chromium ended up drawing with
-  if (DEV) app.whenReady().then(() => setTimeout(() => console.log('[capri] display:', render, JSON.stringify(app.getGPUFeatureStatus())), 4000));
+  if (DEV) app.whenReady().then(() => setTimeout(() => console.log('[miyora] display:', render, JSON.stringify(app.getGPUFeatureStatus())), 4000));
 }
 
 function main() {
@@ -1143,7 +1160,7 @@ function main() {
     return;
   }
   app.on('second-instance', () => sendCommand('status'));
-  if (process.platform === 'win32') app.setAppUserModelId('capri.desktop');
+  if (process.platform === 'win32') app.setAppUserModelId('miyora.desktop');
 
   app.whenReady().then(() => {
     if (!['codex', 'claude'].includes(config.load().assistant)) config.save({ assistant: activeAssistant().id });
@@ -1170,7 +1187,7 @@ function main() {
         }
         callback({ video: sources[0], audio: 'loopback' });
       } catch (err) {
-        console.warn('[capri] display media loopback handler failed:', err?.message || err);
+        console.warn('[miyora] display media loopback handler failed:', err?.message || err);
         callback({});
       }
     });

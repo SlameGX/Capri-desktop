@@ -6,43 +6,43 @@
 // language; what Claude Code and the tools print themselves stays as they print it (English).
 
 const SESSION = 'demo-session';
-const CWD = 'C:/Users/you/projects/night-city-api';
+const CWD = 'C:/Users/you/projects/miyora-workspace';
 
 const TEXT = {
   fr: {
-    prompt: 'Ajoute un endpoint /gigs avec pagination et des tests',
+    prompt: 'Ajoute un endpoint /starlight avec pagination et des tests',
     explore: 'Vérifier les autres routes',
-    test: 'Lancer les tests des gigs',
+    test: 'Lancer les tests starlight',
     push: 'Pousser sur main',
-    reply: "J'ai ajouté **GET /gigs** avec une pagination par curseur, et 6 tests passent. Le push est fait.",
+    reply: "J'ai ajouté **GET /starlight** avec une pagination par curseur, et 6 tests passent. Le push est fait.",
   },
   en: {
-    prompt: 'Add a /gigs endpoint with pagination and tests',
+    prompt: 'Add a /starlight endpoint with pagination and tests',
     explore: 'Check the other routes',
-    test: 'Run the gigs tests',
+    test: 'Run the starlight tests',
     push: 'Push to main',
-    reply: 'I added **GET /gigs** with cursor pagination, and 6 tests pass. The push is done.',
+    reply: 'I added **GET /starlight** with cursor pagination, and 6 tests pass. The push is done.',
   },
   es: {
-    prompt: 'Añade un endpoint /gigs con paginación y tests',
+    prompt: 'Añade un endpoint /starlight con paginación y tests',
     explore: 'Revisar las otras rutas',
-    test: 'Ejecutar los tests de gigs',
+    test: 'Ejecutar los tests de starlight',
     push: 'Hacer push a main',
-    reply: 'He añadido **GET /gigs** con paginación por cursor, y pasan 6 tests. El push está hecho.',
+    reply: 'He añadido **GET /starlight** con paginación por cursor, y pasan 6 tests. El push está hecho.',
   },
   pt: {
-    prompt: 'Adicione um endpoint /gigs com paginação e testes',
+    prompt: 'Adicione um endpoint /starlight com paginação e testes',
     explore: 'Verificar as outras rotas',
-    test: 'Rodar os testes de gigs',
+    test: 'Rodar os testes de starlight',
     push: 'Fazer push na main',
-    reply: 'Adicionei **GET /gigs** com paginação por cursor, e 6 testes passam. O push foi feito.',
+    reply: 'Adicionei **GET /starlight** com paginação por cursor, e 6 testes passam. O push foi feito.',
   },
   ru: {
-    prompt: 'Добавь эндпоинт /gigs с пагинацией и тестами',
+    prompt: 'Добавь эндпоинт /starlight с пагинацией и тестами',
     explore: 'Проверить остальные маршруты',
-    test: 'Запустить тесты gigs',
+    test: 'Запустить тесты starlight',
     push: 'Запушить в main',
-    reply: 'Готово: **GET /gigs** с пагинацией по курсору, 6 тестов проходят. Пуш сделан.',
+    reply: 'Готово: **GET /starlight** с пагинацией по курсору, 6 тестов проходят. Пуш сделан.',
   },
 };
 
@@ -59,20 +59,20 @@ module.exports = function demoSteps(lang = 'en') {
     [2600, base('UserPromptSubmit', { prompt: t.prompt })],
     [1800, tool('Glob', { pattern: 'src/**/*.ts' })],
     [700, tool('Read', { file_path: `${CWD}/src/routes/index.ts` })],
-    [900, tool('Read', { file_path: `${CWD}/src/db/gigs.ts` })],
+    [900, tool('Read', { file_path: `${CWD}/src/db/starlight.ts` })],
     [1100, tool('Grep', { pattern: 'paginate' })],
-    [900, tool('WebFetch', { url: 'https://docs.night.city/api/pagination' })],
+    [900, tool('WebFetch', { url: 'https://docs.miyora.dev/api/pagination' })],
     [1000, tool('Agent', { description: t.explore, subagent_type: 'Explore' })],
     [500, base('SubagentStart', { agent_type: 'Explore' })],
     [2400, base('SubagentStop', { agent_type: 'Explore' })],
-    [1500, tool('Write', { file_path: `${CWD}/src/routes/gigs.ts`, content_len: 1840 })],
+    [1500, tool('Write', { file_path: `${CWD}/src/routes/starlight.ts`, content_len: 1840 })],
     [1300, tool('Edit', { file_path: `${CWD}/src/routes/index.ts`, old_string_len: 40, new_string_len: 92 })],
-    [1200, tool('Bash', { command: 'npm test -- gigs', description: t.test })],
-    [2200, base('PostToolUseFailure', { tool_name: 'Bash', tool_input: { command: 'npm test -- gigs' }, error: 'Exit code 1\nExpected 20 items, received 21' })],
-    [1600, tool('Edit', { file_path: `${CWD}/src/routes/gigs.ts`, old_string_len: 12, new_string_len: 14 })],
+    [1200, tool('Bash', { command: 'npm test -- starlight', description: t.test })],
+    [2200, base('PostToolUseFailure', { tool_name: 'Bash', tool_input: { command: 'npm test -- starlight' }, error: 'Exit code 1\nExpected 20 items, received 21' })],
+    [1600, tool('Edit', { file_path: `${CWD}/src/routes/starlight.ts`, old_string_len: 12, new_string_len: 14 })],
     [1000, tool('Bash', { command: 'git push origin main', description: t.push })],
     [700, base('Notification', { notification_type: 'permission_prompt', title: 'Permission needed', message: 'Claude needs your permission to use Bash' })],
-    [5200, done('Bash', { command: 'npm test -- gigs' }, 3100)],
+    [5200, done('Bash', { command: 'npm test -- starlight' }, 3100)],
     [1500, base('Stop', { last_assistant_message: t.reply })],
     // not a Claude event: starts the showcase once the done panel has been read
     [9000, base('CapriShowcase')],

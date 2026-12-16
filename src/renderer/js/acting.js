@@ -92,28 +92,28 @@ export const ACTS = {
     ],
   },
 
-  // climbing up a wall / screen edge like ascending a ladder: hand-over-hand overhead reach, elbow pull, alternating high knees
+  // climbing up a wall / screen edge like ascending a ladder: hand-over-hand overhead reach, elbow pull, alternating planted feet
   climb: {
     loop: true,
     fps: 24,
     directional: true,
     keys: [
-      // 1. Hand L grabs high rung overhead while opposite (R) knee steps high onto rung
-      [2, { armL: 1.24, longL: 1.16, armR: 0.36, longR: 1.0, kickL: -0.08, kickR: 0.62, sit: 0.24, bob: 3, tilt: 5.5, sy: 0.96, sx: 1.03, head: -0.04, hair: -1.0, mane: 0.04 }, 'grip'],
-      // 2. Weight shifts onto R foot while L arm begins pulling down and R hand releases low rung
-      [2, { armL: 0.98, longL: 1.08, armR: 0.18, longR: 0.98, kickL: -0.04, kickR: 0.44, sit: 0.22, bob: 1, tilt: 6.5, sy: 0.99, sx: 1.01, head: -0.01, hair: 0.4 }],
-      // 3. Pull-up 1: L elbow bends and hauls chest upward while R leg extends down
-      [2, { armL: 0.64, longL: 1.02, armR: 0.46, longR: 1.04, kickL: 0.22, kickR: 0.14, sit: 0.20, bob: -6, tilt: 7.0, sy: 1.05, sx: 0.96, head: 0.04, hair: 1.8 }],
-      // 4. Transition 1: L hand braces at chest while R hand reaches past toward next rung, L knee lifts
-      [2, { armL: 0.42, longL: 1.0, armR: 0.96, longR: 1.12, kickL: 0.50, kickR: -0.02, sit: 0.23, bob: -3, tilt: 6.0, sy: 1.01, sx: 0.99, head: 0.01, hair: 0.8 }],
-      // 5. Hand R grabs high rung overhead while opposite (L) knee steps high onto rung
-      [2, { armL: 0.36, longL: 1.0, armR: 1.24, longR: 1.16, kickL: 0.62, kickR: -0.08, sit: 0.24, bob: 3, tilt: 5.5, sy: 0.96, sx: 1.03, head: -0.04, hair: 1.0, mane: 0.04 }, 'grip'],
-      // 6. Weight shifts onto L foot while R arm begins pulling down and L hand releases low rung
-      [2, { armL: 0.18, longL: 0.98, armR: 0.98, longR: 1.08, kickL: 0.44, kickR: -0.04, sit: 0.22, bob: 1, tilt: 6.5, sy: 0.99, sx: 1.01, head: -0.01, hair: -0.4 }],
-      // 7. Pull-up 2: R elbow bends and hauls chest upward while L leg extends down
-      [2, { armL: 0.46, longL: 1.04, armR: 0.64, longR: 1.02, kickL: 0.14, kickR: 0.22, sit: 0.20, bob: -6, tilt: 7.0, sy: 1.05, sx: 0.96, head: 0.04, hair: -1.8 }],
-      // 8. Transition 2: R hand braces at chest while L hand reaches past toward next rung, R knee lifts
-      [2, { armL: 0.96, longL: 1.12, armR: 0.42, longR: 1.0, kickL: -0.02, kickR: 0.50, sit: 0.23, bob: -3, tilt: 6.0, sy: 1.01, sx: 0.99, head: 0.01, hair: -0.8 }],
+      // 1. Hand L grabs high rung overhead while opposite (R) knee steps high onto wall and L foot stays planted low
+      [2, { armL: 1.28, longL: 1.06, armR: 0.26, longR: 1.0, kickL: 0.02, kickR: 0.68, sit: 0.24, bob: 2, tilt: 1.8, sy: 0.97, sx: 1.02, head: -0.03, hair: -0.8, mane: 0.04 }, 'grip'],
+      // 2. Weight shifts onto R foot while L arm begins pulling down and R hand prepares to reach
+      [2, { armL: 0.98, longL: 1.04, armR: 0.34, longR: 1.0, kickL: 0.08, kickR: 0.50, sit: 0.23, bob: 0, tilt: 2.3, sy: 0.99, sx: 1.01, head: -0.01, hair: 0.3 }],
+      // 3. Pull-up 1: L elbow bends and hauls chest upward while R leg extends down along the wall
+      [2, { armL: 0.58, longL: 1.01, armR: 0.68, longR: 1.02, kickL: 0.34, kickR: 0.24, sit: 0.22, bob: -4, tilt: 2.6, sy: 1.03, sx: 0.98, head: 0.03, hair: 1.2 }],
+      // 4. Transition 1: L hand braces at chest while R hand reaches up toward next hold, L knee lifts
+      [2, { armL: 0.34, longL: 1.0, armR: 1.06, longR: 1.05, kickL: 0.54, kickR: 0.08, sit: 0.23, bob: -2, tilt: 2.1, sy: 1.01, sx: 0.99, head: 0.01, hair: 0.5 }],
+      // 5. Hand R grabs high rung overhead while opposite (L) knee steps high onto wall and R foot stays planted low
+      [2, { armL: 0.26, longL: 1.0, armR: 1.28, longR: 1.06, kickL: 0.68, kickR: 0.02, sit: 0.24, bob: 2, tilt: 1.8, sy: 0.97, sx: 1.02, head: -0.03, hair: 0.8, mane: 0.04 }, 'grip'],
+      // 6. Weight shifts onto L foot while R arm begins pulling down and L hand prepares to reach
+      [2, { armL: 0.34, longL: 1.0, armR: 0.98, longR: 1.04, kickL: 0.50, kickR: 0.08, sit: 0.23, bob: 0, tilt: 2.3, sy: 0.99, sx: 1.01, head: -0.01, hair: -0.3 }],
+      // 7. Pull-up 2: R elbow bends and hauls chest upward while L leg extends down along the wall
+      [2, { armL: 0.68, longL: 1.02, armR: 0.58, longR: 1.01, kickL: 0.24, kickR: 0.34, sit: 0.22, bob: -4, tilt: 2.6, sy: 1.03, sx: 0.98, head: 0.03, hair: -1.2 }],
+      // 8. Transition 2: R hand braces at chest while L hand reaches up toward next hold, R knee lifts
+      [2, { armL: 1.06, longL: 1.05, armR: 0.34, longR: 1.0, kickL: 0.08, kickR: 0.54, sit: 0.23, bob: -2, tilt: 2.1, sy: 1.01, sx: 0.99, head: 0.01, hair: -0.5 }],
     ],
   },
 

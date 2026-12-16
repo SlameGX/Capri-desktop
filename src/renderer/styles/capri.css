@@ -1,7 +1,7 @@
 /* ------------------------------------------------------------------
-   Capri overlay
-   Flat, hard-edged, no gradients, no soft shadows: Trigger cel style.
-   Every panel casts a violet misregistered copy, like her outline.
+   Miyora overlay
+   Crisp anime cel style in Miyora's palette: warm charcoal obsidian,
+   honey-amber gold, starlight cream, and warm bronze accents.
 ------------------------------------------------------------------- */
 
 @font-face {
@@ -53,16 +53,16 @@
 }
 
 :root {
-  /* palette sampled from the show */
-  --ink: oklch(0.17 0.035 300);
-  --ink-2: oklch(0.23 0.045 300);
-  --paper: oklch(0.97 0.012 350);
-  --paper-2: oklch(0.84 0.025 340);
-  --paper-3: oklch(0.66 0.035 320);
-  --red: oklch(0.65 0.245 15);
-  --green: oklch(0.88 0.24 148);
-  --violet: oklch(0.55 0.255 292);
-  --blue: oklch(0.6 0.2 260);
+  /* Miyora palette: charcoal obsidian, warm ivory, honey-amber gold, starlight, warm bronze */
+  --ink: oklch(0.18 0.012 58);
+  --ink-2: oklch(0.24 0.016 58);
+  --paper: oklch(0.98 0.014 88);
+  --paper-2: oklch(0.87 0.024 82);
+  --paper-3: oklch(0.70 0.026 72);
+  --red: oklch(0.80 0.145 84);
+  --green: oklch(0.90 0.125 92);
+  --violet: oklch(0.62 0.082 68);
+  --blue: oklch(0.74 0.115 225);
 
   --font-display: 'Chakra Petch', 'Segoe UI', sans-serif;
   --font-mono: 'JetBrains Mono', ui-monospace, Consolas, monospace;
@@ -141,14 +141,15 @@ body {
 /* ---------- transmission panel ---------- */
 
 .panel {
-  --accent: var(--violet);
+  --panel-rim: var(--skin-accent, var(--violet));
+  --accent: var(--panel-rim);
   position: absolute;
   left: 0;
   top: 0;
   z-index: 3;
   width: clamp(290px, 21vw, 380px);
   color: var(--paper);
-  filter: drop-shadow(6px 6px 0 var(--violet));
+  filter: drop-shadow(6px 6px 0 var(--panel-rim));
   will-change: transform;
 }
 
@@ -202,7 +203,7 @@ body {
   margin: 2px 0 0;
   width: 58px;
   height: 58px;
-  background: var(--violet);
+  background: var(--panel-rim);
   clip-path: polygon(14% 0, 100% 0, 100% 80%, 84% 100%, 0 100%, 0 16%);
 }
 
@@ -211,6 +212,7 @@ body {
   width: 100%;
   height: 100%;
   object-fit: cover;
+  background: var(--ink-2);
   clip-path: polygon(14% 4%, 96% 4%, 96% 79%, 82% 96%, 4% 96%, 4% 18%);
 }
 

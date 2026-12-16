@@ -1,9 +1,8 @@
 {
-  "name": "capri-desktop",
-  "version": "0.4.3",
-  "description": "Capri, the Project Capricorn construct, living on your desktop and narrating what Claude Code is doing.",
-  "author": "mochiiwuff",
-  "repository": "github:mochiiwuff/capri-desktop",
+  "name": "miyora-desktop",
+  "version": "1.0.0",
+  "description": "Miyora Desktop — your interactive desktop companion living on your screen and assisting with your workflow.",
+  "author": "Elxan",
   "main": "src/main/main.js",
   "private": true,
   "scripts": {
@@ -28,8 +27,8 @@
     "claude-code",
     "desktop-pet",
     "electron",
-    "cyberpunk",
-    "edgerunners"
+    "miyora",
+    "ai-companion"
   ],
   "license": "MIT",
   "engines": {
@@ -44,8 +43,8 @@
     "@fontsource/jetbrains-mono": "^5.3.0"
   },
   "build": {
-    "appId": "capri.desktop",
-    "productName": "Capri",
+    "appId": "miyora.desktop",
+    "productName": "Miyora",
     "files": [
       "src/**",
       "assets/**",
@@ -61,15 +60,15 @@
     ],
     "win": {
       "target": "nsis",
-      "icon": "assets/icons/capri.ico"
+      "icon": "assets/icons/miyora.ico"
     },
     "nsis": {
       "oneClick": true,
       "perMachine": false,
       "runAfterFinish": true,
       "createDesktopShortcut": true,
-      "shortcutName": "Capri",
-      "artifactName": "Capri-Setup-${version}.${ext}"
+      "shortcutName": "Miyora",
+      "artifactName": "Miyora-Setup-${version}.${ext}"
     }
   }
 }

@@ -17,11 +17,11 @@ const DOZE_AFTER = 20 * 1000; // asleep this long, she comes apart down to her m
 const GRAVITY = 2600; // px/s²
 const THIGH = 73;     // hip to knee, sprite px (see sprite.js)
 
-const UPLINK_DAY = 'capri.uplinkDay'; // the last day she sent the red light up
+const UPLINK_DAY = 'miyora.uplinkDay'; // the last day she sent the starlight signal up
 
-const GREEN = [0.21, 1, 0.48];
-const INK = [0.08, 0.06, 0.11];
-const RED = [1, 0.13, 0.32];
+const GREEN = [1.0, 0.89, 0.58];   // Miyora starlight cream-gold
+const INK = [0.10, 0.09, 0.11];    // Miyora charcoal obsidian
+const RED = [0.94, 0.73, 0.29];    // Miyora honey-amber gold
 
 const FAST_DRAG_DIST_PX = 135;
 const FAST_DRAG_SPEED_PX_S = 820;
@@ -120,6 +120,66 @@ export function computeElementStandSpot(rawRect, { view, scale = 0.6, floor = nu
   const face = rectCenterX < chosenX ? 1 : -1;
 
   return { x: chosenX, y: chosenY, face, placement };
+}
+
+const CLIMB_STEP_SPRITE_PX = 22.0; // exact vertical boot stroke in sprite.js sideLegCoordsFor (thigh 0.28..1.36)
+const CLIMB_THIGH_LO = 0.28;
+const CLIMB_THIGH_HI = 1.36;
+
+function smoothstep01(e0, e1, x) {
+  const t = clamp((x - e0) / (e1 - e0), 0, 1);
+  return t * t * (3 - 2 * t);
+}
+
+// Inverse of sideLegCoordsFor vertical leg drop so the planted foot moves down in sprite space
+// at the exact same rate the body rises in world space (zero foot slip along the wall).
+function climbStanceKick(u) {
+  const cHi = Math.cos(CLIMB_THIGH_HI);
+  const cLo = Math.cos(CLIMB_THIGH_LO);
+  const cTarget = cHi + (cLo - cHi) * clamp(u, 0, 1);
+  const th = Math.acos(clamp(cTarget, -1, 1));
+  const t = clamp((th - CLIMB_THIGH_LO) / (CLIMB_THIGH_HI - CLIMB_THIGH_LO), 0, 1);
+  const invT = 0.5 - Math.sin(Math.asin(clamp(1 - 2 * t, -1, 1)) / 3);
+  return clamp(-0.02 + 0.70 * invT, 0, 0.68);
+}
+
+// Continuous distance-locked climbing pose: 1.0 phase = 2 full steps (L-pull/R-push + R-pull/L-push).
+export function sampleClimbPose(phase, dir = -1) {
+  const p = ((phase % 1) + 1) % 1;
+  const firstHalf = p < 0.5;
+  const u = firstHalf ? p * 2 : (p - 0.5) * 2;
+  const kStance = climbStanceKick(u);
+  // Brief double-support overlap (0..0.12), smooth lift along wall (0.12..0.90), firm plant (0.90..1.0)
+  const swingT = smoothstep01(0.12, 0.90, u);
+  const kSwing = 0.68 * swingT;
+  // Opposite hand pulls down in lockstep while reaching hand climbs to the next hold
+  const aStance = 1.28 + (0.24 - 1.28) * clamp(u, 0, 1);
+  const aSwing = 0.24 + (1.28 - 0.24) * swingT;
+
+  const armL = firstHalf ? aStance : aSwing;
+  const armR = firstHalf ? aSwing : aStance;
+  const kickR = firstHalf ? kStance : kSwing;
+  const kickL = firstHalf ? kSwing : kStance;
+  const longL = 1 + 0.06 * Math.max(0, (armL - 0.6) / 0.68);
+  const longR = 1 + 0.06 * Math.max(0, (armR - 0.6) / 0.68);
+  const pull = Math.sin(Math.PI * u);
+
+  return {
+    armL,
+    armR,
+    longL,
+    longR,
+    kickL,
+    kickR,
+    sit: 0.23,
+    bob: 0,
+    tilt: (1.8 + 0.8 * pull) * dir,
+    sy: 0.985 + 0.035 * pull,
+    sx: 1.01 - 0.02 * pull,
+    head: (0.02 - 0.04 * pull) * dir,
+    hair: (firstHalf ? 1 : -1) * (-0.6 + 1.4 * pull),
+    mane: 0.03 * (1 - pull),
+  };
 }
 
 export function resolveAnglePose({
@@ -266,7 +326,7 @@ export class Capri {
 
     this.activeAngle = 'front';
     this.flipX = this.facing;
-    this.alphaMaps = this.buildAlphaMaps(this.sprites, skin?.rigMode || 'capri');
+    this.alphaMaps = this.buildAlphaMaps(this.sprites, skin?.rigMode || 'rigged');
     this.alphaMap = this.alphaMaps.front;
     this.setScale(this.scale);
     this.bindPointer();
@@ -314,7 +374,7 @@ export class Capri {
     this.skin = skin;
     this.sprites = normalizeSpritesInput(imageOrSprites);
     this.sprite.setImage(this.sprites, skin);
-    this.alphaMaps = this.buildAlphaMaps(this.sprites, skin?.rigMode || 'capri');
+    this.alphaMaps = this.buildAlphaMaps(this.sprites, skin?.rigMode || 'rigged');
     this.syncAnglePose();
     if (wasOnFloor) {
       this.pos.y = this.floor;
@@ -1183,8 +1243,11 @@ export class Capri {
     p.seed = Math.random() * 100; // a fresh drawing, so the line boils
     const spriteFacing = this.flipX ?? this.facing;
 
-    const under = this.base.sample(now);
-    const base = under ? this.base.resolve(under.pose, spriteFacing) : {};
+    const syncedClimb = this.stance === 'climb' && Boolean(this.climbState);
+    const under = syncedClimb ? null : this.base.sample(now);
+    const base = syncedClimb
+      ? sampleClimbPose(this.climbState.phase, this.wallSide === 'left' ? -1 : 1)
+      : (under ? this.base.resolve(under.pose, spriteFacing) : {});
     let act = null;
     let cue = null;
     if (under && under.index !== this.baseIndex) {
@@ -1882,8 +1945,9 @@ export class Capri {
         break;
       case 'grip': {
         this.voice.play('tick', { soft: true });
-        const wallX = this.wallSide === 'left' ? this.pos.x - 16 * s : this.pos.x + 16 * s;
-        this.fx.burst(wallX, this.pos.y - 260 * s, { count: 3, power: 0.25, spread: 12 * s });
+        const wallX = this.wallSide === 'left' ? this.pos.x - 52 * s : this.pos.x + 52 * s;
+        this.fx.burst(wallX, this.pos.y - 178 * s, { count: 3, power: 0.22, spread: 10 * s });
+        this.fx.burst(wallX, this.pos.y - 24 * s, { count: 2, power: 0.16, spread: 8 * s });
         break;
       }
       case 'slide_spark': {
@@ -2761,7 +2825,7 @@ export class Capri {
   // Her intro, when she starts: she grabs your screen by its edges, huge, says hi, then her hands
   // slip and she dives down to where she stands, and her body unfolds from her face (fx.intro).
   // `still`: no motion, it comes and goes where it is (Windows' animations off).
-  async intro(at, { label = 'hi', caption = 'PROJECT CAPRICORN', still = reducedMotion.matches } = {}) {
+  async intro(at, { label = 'hi', caption = 'MIYORA DESKTOP', still = reducedMotion.matches } = {}) {
     const p = this.p;
     this.pos = { ...at };
     this.faceCenter();
@@ -3573,7 +3637,7 @@ export class Capri {
     this.place();
   }
 
-  startClimb(wallSide = 'left', { targetY = null, speed = 90, onDone = null } = {}) {
+  startClimb(wallSide = 'left', { targetY = null, speed = null, onDone = null } = {}) {
     if (this.busy || this.hidden || this.dormant || this.stowed) return false;
     this.stopWalking();
     const s = this.scale;
@@ -3594,13 +3658,21 @@ export class Capri {
       return true;
     }
 
+    const climbSpeed = speed ?? Math.round(96 * clamp(s, 0.55, 1.25));
+    const stepPx = Math.max(8, CLIMB_STEP_SPRITE_PX * s);
+
     this.setStance('climb', { wallSide: side, dir: side === 'left' ? -1 : 1 });
     this.climbState = {
       wallSide: side,
       targetY: destY,
-      speed,
+      speed: climbSpeed,
       onDone,
       lastTime: performance.now(),
+      startY: this.pos.y,
+      climbedPx: 0,
+      stepPx,
+      phase: 0,
+      lastGripHalf: 0,
     };
     this.voice.play('tick');
     this.fx.burst(wallX, this.pos.y - 60 * s, { count: 5, power: 0.3, spread: 20 * s });
@@ -3622,9 +3694,15 @@ export class Capri {
     const maxX = this.view.w - (40 * s + 15);
     this.pos.x = wallSide === 'left' ? minX : maxX;
 
+    // Keep stride height synced if user resizes scale mid-climb
+    this.climbState.stepPx = Math.max(8, CLIMB_STEP_SPRITE_PX * s);
+
     const minY = SPRITE.feet.y * s + 30;
     const effectiveTargetY = Math.max(targetY, minY);
-    const stepDist = speed * dt;
+    // Modulate climb velocity with step phase: brief anchor catch on grip (0.62x), strong pull-up haul mid-step (1.38x)
+    const halfU = ((this.climbState.phase * 2) % 1 + 1) % 1;
+    const effort = 1 - 0.38 * Math.cos(halfU * Math.PI * 2);
+    const stepDist = speed * effort * dt;
 
     if (this.pos.y - stepDist <= effectiveTargetY) {
       this.pos.y = effectiveTargetY;
@@ -3636,6 +3714,15 @@ export class Capri {
     }
 
     this.pos.y -= stepDist;
+    this.climbState.climbedPx += stepDist;
+    this.climbState.phase = this.climbState.climbedPx / (this.climbState.stepPx * 2);
+
+    const gripHalf = Math.floor(this.climbState.phase * 2);
+    if (gripHalf > this.climbState.lastGripHalf) {
+      this.climbState.lastGripHalf = gripHalf;
+      if (!this.act) this.onCue('grip');
+    }
+
     this.place();
   }
 

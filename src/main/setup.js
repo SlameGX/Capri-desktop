@@ -124,7 +124,7 @@ function launchThroughOllama(integration) {
   // `start` opens a new console window (its first quoted argument is the window's title); cmd /k
   // strips the outer quotes of what follows, so a path with spaces in it keeps its own
   const command = `""${fs.existsSync(cli) ? cli : 'ollama'}" launch ${integration}"`;
-  spawn('cmd.exe', ['/d', '/c', 'start', '"Capri"', 'cmd.exe', '/k', command], {
+  spawn('cmd.exe', ['/d', '/c', 'start', '"Miyora"', 'cmd.exe', '/k', command], {
     detached: true, stdio: 'ignore', windowsVerbatimArguments: true,
   }).on('error', () => { }).unref();
   return { ok: true };
