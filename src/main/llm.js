@@ -142,6 +142,15 @@ function sortProviderModels(id, names) {
   return unique;
 }
 
+function checkReady(id, cfg = {}) {
+  const p = endpoint(id, cfg);
+  if (!PROVIDERS[id]) return { ok: false, error: 'unknown provider', code: null };
+  if (p.kind === 'ollama' || p.kind === 'claude') return { ok: true };
+  if (!p.url) return { ok: false, error: 'no address set for this server', code: 'nourl' };
+  if (p.env && !p.key) return { ok: false, error: `no API key (or ${p.env})`, code: 'nokey' };
+  return { ok: true };
+}
+
 // The provider's models by name; null when it can't be reached (Ollama only), throws with why otherwise.
 async function models(id, cfg) {
   const p = endpoint(id, cfg);
@@ -214,7 +223,7 @@ async function fetchVertexCatalog(p, hdrs) {
     if (pageToken) qs.set('pageToken', pageToken);
     const listRes = await fetch(`${p.url}?${qs.toString()}`, {
       headers: hdrs,
-      signal: AbortSignal.timeout(6000),
+      signal: AbortSignal.timeout(3500),
     });
     if (!listRes.ok) return [];
     const body = await listRes.json().catch(() => ({}));
@@ -249,7 +258,7 @@ async function vertexModels(p) {
         method: 'POST',
         headers: hdrs,
         body: probeBody,
-        signal: AbortSignal.timeout(8000),
+        signal: AbortSignal.timeout(4500),
       });
       if (res.ok) return { model, ok: true };
       return { model, ok: false, error: await failure(res) };
@@ -446,6 +455,6 @@ function isLocal(id, cfg) {
 }
 
 module.exports = {
-  isLocal, PROVIDERS, CLAUDE_MODES, VERTEX_MODELS, vertexBaseUrl, vertexHeaders, toVertexPayload,
+  isLocal, checkReady, PROVIDERS, CLAUDE_MODES, VERTEX_MODELS, vertexBaseUrl, vertexHeaders, toVertexPayload,
   models, warm, chat, resetClaude, isChatSession, claudeMemory, restoreClaude,
 };

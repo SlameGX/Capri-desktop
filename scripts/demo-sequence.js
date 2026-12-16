@@ -6,7 +6,7 @@
 // language; what Claude Code and the tools print themselves stays as they print it (English).
 
 const SESSION = 'demo-session';
-const CWD = 'C:/Users/you/projects/miyora-workspace';
+const CWD = 'C:/Users/you/projects/miyori-workspace';
 
 const TEXT = {
   fr: {
@@ -61,7 +61,7 @@ module.exports = function demoSteps(lang = 'en') {
     [700, tool('Read', { file_path: `${CWD}/src/routes/index.ts` })],
     [900, tool('Read', { file_path: `${CWD}/src/db/starlight.ts` })],
     [1100, tool('Grep', { pattern: 'paginate' })],
-    [900, tool('WebFetch', { url: 'https://docs.miyora.dev/api/pagination' })],
+    [900, tool('WebFetch', { url: 'https://docs.miyori.dev/api/pagination' })],
     [1000, tool('Agent', { description: t.explore, subagent_type: 'Explore' })],
     [500, base('SubagentStart', { agent_type: 'Explore' })],
     [2400, base('SubagentStop', { agent_type: 'Explore' })],

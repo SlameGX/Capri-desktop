@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
 """
-Generate Miyora Desktop color skin asset packs under assets/miyora/skins/<id>/.
+Generate Miyori Desktop color skin asset packs under assets/miyori/skins/<id>/.
 
-Uses skin-preserving multi-zone colorization so Miyora's natural peach skin,
+Uses skin-preserving multi-zone colorization so Miyori's natural peach skin,
 blush, mouth, sclera, and crisp anime lineart remain untouched while hair,
 eyes/metallic accents, dark outfit (jacket, skirt, stockings, boots), and
 cream trim/shirt are cleanly recolored across all 18 assets (5 sprites, 8 faces,
-5 cut-ins) with zero pixel alignment drift for miyoraRig().
+5 cut-ins) with zero pixel alignment drift for miyoriRig().
 """
 
 import os
@@ -16,7 +16,7 @@ import numpy as np
 from PIL import Image, ImageFilter
 
 ROOT = Path(__file__).resolve().parent.parent
-SRC_DIR = ROOT / 'assets' / 'miyora'
+SRC_DIR = ROOT / 'assets' / 'miyori'
 OUT_ROOT = SRC_DIR / 'skins'
 
 ASSETS = [

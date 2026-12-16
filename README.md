@@ -1,12 +1,12 @@
 **English** · [Français](README.fr.md)
 
-# Miyora
+# Miyori
 
-Miyora is an interactive anime desktop companion who lives on your screen
+Miyori is an interactive anime desktop companion who lives on your screen
 and tells you what your coding AI is up to: **Claude Code**, **Codex** or **Antigravity**. She teleports,
 walks, climbs walls, comments on every action, comes to find you when it needs your permission, and celebrates when the job is done.
 
-![Miyora telling you Claude is done](docs/done.png)
+![Miyori telling you Claude is done](docs/done.png)
 
 ![Teleport, frame by frame](docs/teleport.png)
 
@@ -167,8 +167,8 @@ Nothing else: she can't see your screen or your files.
 
 Right-click her › **Make her yours…** (or "Make me yours" in her guide), one panel at a time, each one skippable:
 
-- **What she calls you.** She uses it now and then, and comes online with it ("Miyora online. Hi, Max.").
-- **How she is**, in your words ("more teasing, warm and cozy"): her chat follows it. She stays Miyora.
+- **What she calls you.** She uses it now and then, and comes online with it ("Miyori online. Hi, Max.").
+- **How she is**, in your words ("more teasing, warm and cozy"): her chat follows it. She stays Miyori.
 - **Lines of yours**, that she says now and then with hers when you click her. Write `{name}` in one and she puts
   your name there.
 - **Things to remember** (your favorite game, your cat, your coffee…): her chat keeps them in mind.
@@ -194,12 +194,12 @@ own. You can choose another one in her menu.
 
 ### Quick start (Windows, no coding)
 
-1. Download **`Miyora-Setup-x.y.z.exe`** from the latest release
-   and run it. It installs for your user only (no admin rights), adds a desktop shortcut and starts Miyora.
+1. Download **`Miyori-Setup-x.y.z.exe`** from the latest release
+   and run it. It installs for your user only (no admin rights), adds a desktop shortcut and starts Miyori.
    You don't need Node.js or anything else.
 2. The installer isn't signed (a code-signing certificate costs money), so Windows SmartScreen may say
    "Windows protected your PC": click **More info**, then **Run anyway**.
-3. Miyora shows up and introduces herself. Click **Plug me in**: that connects her to Claude Code.
+3. Miyori shows up and introduces herself. Click **Plug me in**: that connects her to Claude Code.
 4. Close Claude Code completely and open it again (it reads its hooks when a session starts). As soon as Claude does
    something, she tells you **"I can see Claude!"**: that's how you know it worked.
 
@@ -439,7 +439,7 @@ over Capri's window, without touching the real one, `/debug/type` types in her c
 
 ## Credits and rights
 
-Miyora Desktop is released under the MIT license for its source code. Character artwork in `assets/miyora/` is bundled with the app and is not covered by the code's MIT license.
+Miyori Desktop is released under the MIT license for its source code. Character artwork in `assets/miyori/` is bundled with the app and is not covered by the code's MIT license.
 
 Fonts: Chakra Petch and JetBrains Mono, under the SIL Open Font License, via Fontsource.
 

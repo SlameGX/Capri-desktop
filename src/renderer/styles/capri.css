@@ -1,6 +1,6 @@
 /* ------------------------------------------------------------------
-   Miyora overlay
-   Crisp anime cel style in Miyora's palette: warm charcoal obsidian,
+   Miyori overlay
+   Crisp anime cel style in Miyori's palette: warm charcoal obsidian,
    honey-amber gold, starlight cream, and warm bronze accents.
 ------------------------------------------------------------------- */
 
@@ -53,7 +53,7 @@
 }
 
 :root {
-  /* Miyora palette: charcoal obsidian, warm ivory, honey-amber gold, starlight, warm bronze */
+  /* Miyori palette: charcoal obsidian, warm ivory, honey-amber gold, starlight, warm bronze */
   --ink: oklch(0.18 0.012 58);
   --ink-2: oklch(0.24 0.016 58);
   --paper: oklch(0.98 0.014 88);

@@ -1,4 +1,4 @@
-// The transmission panel next to Miyora, and the one-line ticker she wears while Claude works.
+// The transmission panel next to Miyori, and the one-line ticker she wears while Claude works.
 
 import { clamp, ease, reducedMotion } from './util.js';
 
@@ -6,7 +6,7 @@ const NOISE = '▚▞▙▟░▒#%&/\\<>01XZ';
 
 // Her faces, frames of her from the show (tools/build-cutins.py). A message can ask for one;
 // otherwise it goes with what kind of message it is.
-const FACE_DIR = '../../assets/miyora/';
+const FACE_DIR = '../../assets/miyori/';
 export const FACES = {
   calm: 'face-calm.png',   // watching, mouth shut
   aside: 'face-aside.png', // turned away: a sigh, thinking
@@ -234,8 +234,8 @@ export class Panel {
   setSkin(skin) {
     const fallback = Object.fromEntries(Object.entries(FACES).map(([k, v]) => [k, FACE_DIR + v]));
     this.faceMap = { ...fallback, ...(skin?.faces || {}) };
-    if (this.who) this.who.textContent = skin?.characterName || 'Miyora';
-    if (skin?.id && skin.id !== 'miyora-default' && typeof skin.accent === 'string' && /^#[0-9a-f]{6}$/i.test(skin.accent)) {
+    if (this.who) this.who.textContent = skin?.characterName || 'Miyori';
+    if (skin?.id && skin.id !== 'miyori-default' && typeof skin.accent === 'string' && /^#[0-9a-f]{6}$/i.test(skin.accent)) {
       this.el.style.setProperty('--skin-accent', skin.accent);
     } else {
       this.el.style.removeProperty('--skin-accent');
@@ -294,7 +294,7 @@ export class Panel {
       parts.push(longest);
     }
     const foot = el('footer', 'report__foot');
-    foot.append(el('span', '', report.foot), el('span', 'report__sign', 'MIYORA // DESKTOP'));
+    foot.append(el('span', '', report.foot), el('span', 'report__sign', 'MIYORI // DESKTOP'));
     parts.push(foot);
     this.report.replaceChildren(...parts);
 

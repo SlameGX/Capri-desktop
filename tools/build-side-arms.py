@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
 Extract pixel-clean isolated side-profile arm sprites (sprite-left-arm.png and
-sprite-right-arm.png) from assets/miyora/sprite-left.png and sprite-right.png.
+sprite-right-arm.png) from assets/miyori/sprite-left.png and sprite-right.png.
 
 Eliminates all adjacent jacket hem, zipper pocket, pleated skirt, and thigh
 pixels so side-profile arm swings and climbing animations have zero clothing
@@ -13,7 +13,7 @@ import numpy as np
 from PIL import Image, ImageDraw, ImageFilter
 
 ROOT = Path(__file__).resolve().parent.parent
-MIYORA_DIR = ROOT / 'assets' / 'miyora'
+MIYORI_DIR = ROOT / 'assets' / 'miyori'
 
 
 def make_poly_mask(size, pts):
@@ -67,7 +67,7 @@ def extract_arm(src_path, sleeve_poly, cuff_y_cut, skirt_hem_y, hand_upper_poly,
     return Image.fromarray((np.clip(out_rgba, 0, 1) * 255.0 + 0.5).astype(np.uint8), mode='RGBA')
 
 
-# Traced on 540x960 assets/miyora/sprite-left.png (shoulder dome covers armless body socket up to y=236)
+# Traced on 540x960 assets/miyori/sprite-left.png (shoulder dome covers armless body socket up to y=236)
 LEFT_SLEEVE = [
     (271, 282), (274, 264), (279, 248), (288, 239), (298, 235), (308, 236), (317, 244), (323, 258), (327, 280),
     (329, 300), (330, 325), (329, 355), (329, 385), (330, 415), (330, 434),
@@ -93,7 +93,7 @@ LEFT_FINGER_TIPS = [
     [(298, 527), (305, 527), (303, 541), (300, 545), (298, 543)],
 ]
 
-# Traced on 540x960 assets/miyora/sprite-right.png (shoulder dome covers armless body socket up to y=236)
+# Traced on 540x960 assets/miyori/sprite-right.png (shoulder dome covers armless body socket up to y=236)
 RIGHT_SLEEVE = [
     (277, 282), (274, 264), (268, 248), (259, 239), (249, 235), (239, 236), (230, 244), (224, 258), (220, 280),
     (219, 300), (219, 325), (219, 355), (220, 385), (220, 415), (218, 434),
@@ -122,17 +122,17 @@ RIGHT_FINGER_TIPS = [
 
 def main():
     left_arm = extract_arm(
-        MIYORA_DIR / 'sprite-left.png',
+        MIYORI_DIR / 'sprite-left.png',
         LEFT_SLEEVE, 476, 529, LEFT_HAND_UPPER, LEFT_FINGER_TIPS,
     )
-    left_out = MIYORA_DIR / 'sprite-left-arm.png'
+    left_out = MIYORI_DIR / 'sprite-left-arm.png'
     left_arm.save(left_out, format='PNG')
 
     right_arm = extract_arm(
-        MIYORA_DIR / 'sprite-right.png',
+        MIYORI_DIR / 'sprite-right.png',
         RIGHT_SLEEVE, 476, 529, RIGHT_HAND_UPPER, RIGHT_FINGER_TIPS,
     )
-    right_out = MIYORA_DIR / 'sprite-right-arm.png'
+    right_out = MIYORI_DIR / 'sprite-right-arm.png'
     right_arm.save(right_out, format='PNG')
 
     print(f'[ok] Saved {left_out.name} and {right_out.name}')

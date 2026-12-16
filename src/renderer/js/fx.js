@@ -8,34 +8,34 @@
 import { rand, pick, clamp } from './util.js';
 
 export const COLORS = {
-  red: '#f0b94a',     // Miyora honey-amber gold (primary accent)
-  green: '#ffe394',   // Miyora starlight gold (bright highlight)
-  ink: '#19171c',     // Miyora charcoal obsidian
-  violet: '#9e7b56',  // Miyora warm bronze shadow
-  paper: '#fffaf0',   // Miyora warm ivory cream
+  red: '#f0b94a',     // Miyori honey-amber gold (primary accent)
+  green: '#ffe394',   // Miyori starlight gold (bright highlight)
+  ink: '#19171c',     // Miyori charcoal obsidian
+  violet: '#9e7b56',  // Miyori warm bronze shadow
+  paper: '#fffaf0',   // Miyori warm ivory cream
   blue: '#8fc5ff',    // Soft starlight sky accent
 };
 
 const SHARD_PALETTE = ['red', 'red', 'red', 'green', 'green', 'ink', 'violet', 'paper'];
 const GLYPHS = ['✦', '✧', '01', '10', '◢', '◣', '>_', '{}', '#', '⌁', '//', '0x'];
 const FRAME_MS = 1000 / 24;
-const CUTIN = { w: 360, h: 240 }; // 3:2 display proportions for assets/miyora/cutin-*.png
-// her intro (see intro()): Miyora's close-up holding your screen by its edges
-// (assets/miyora/intro-grab.webp), where things are on it in its pixels,
+const CUTIN = { w: 360, h: 240 }; // 3:2 display proportions for assets/miyori/cutin-*.png
+// her intro (see intro()): Miyori's close-up holding your screen by its edges
+// (assets/miyori/intro-grab.webp), where things are on it in its pixels,
 // and when things happen, in drawings at 24 fps
 const GRAB = {
   w: 1672, h: 941,
-  face: { x: 828, y: 348, size: 440 }, // middle of Miyora's face, and about how wide it is
+  face: { x: 828, y: 348, size: 440 }, // middle of Miyori's face, and about how wide it is
   eyes: [{ x: 719, y: 367 }, { x: 928, y: 301 }],
   tilt: -0.30,
-  nativeEyes: true, // preserve Miyora's drawn anime eyes instead of painting flat sockets over them
+  nativeEyes: true, // preserve Miyori's drawn anime eyes instead of painting flat sockets over them
   socket: 44, iris: 30, pupil: 12,
   irisColor: '#e5a93b', pupilColor: '#fffaf0', inkColor: '#19171c',
   tag: { x: 1120, y: 185 }, // where "hi" pops, right beside her face
   hands: [{ x: 0, y: 545 }, { x: 1672, y: 470 }], // where her hands hold the edges of the screen
 };
 const INTRO_T = { hands: 6, right: 8, reach: 10, grab: 16, hold: 21, blink: 29, hi: 34, wave: 46, regrab: 63, happy: 65, glance: 75, slip: 80, antic: 86, shrink: 88, land: 98, end: 101 };
-// her close-up's drawings (assets/miyora/intro-<name>.webp), the same picture with only her mouth,
+// her close-up's drawings (assets/miyori/intro-<name>.webp), the same picture with only her mouth,
 // her eyes or her right arm changed: at rest, her mouth ajar, half open and wide open, waving (her
 // hand tilted left, right, straight up), her arm a smear between the edge and her face, and her
 // eyes shut with joy
@@ -117,7 +117,7 @@ function cutHead(ctx, R, seed) {
 }
 const onTwos = (ms) => Math.floor(ms / (FRAME_MS * 2)) * FRAME_MS * 2;
 
-// Miyora's small sleeping / minimized form: a small glowing celestial star in her
+// Miyori's small sleeping / minimized form: a small glowing celestial star in her
 // honey-amber gold & warm starlight palette (replaces Capri's mask).
 // Drawn around (x, y) at scale k (1 ≈ ~54px core radius).
 //   glow    0..1+ ambient brightness / pulse
@@ -153,7 +153,7 @@ export function drawStar(ctx, x, y, k, { glow = 0.75, phase = 0, alert = false, 
     return;
   }
 
-  // 1. Soft warm golden radial halo (Miyora amber -> starlight -> transparent)
+  // 1. Soft warm golden radial halo (Miyori amber -> starlight -> transparent)
   const haloR = (alert ? 66 : 56) * pulse;
   const grad = ctx.createRadialGradient(0, 0, 4, 0, 0, haloR);
   grad.addColorStop(0, `rgba(255, 250, 240, ${Math.min(0.92, 0.62 * bright)})`);
@@ -228,7 +228,7 @@ export function drawMask(ctx, x, y, k, opts = {}) {
   drawStar(ctx, x, y, k, { glow: g, phase, alert: alert || openAvg > 0.6, flat });
 }
 
-// A golden starlight eye / reticle emblem (Miyora amber iris, warm cream highlight, obsidian outline)
+// A golden starlight eye / reticle emblem (Miyori amber iris, warm cream highlight, obsidian outline)
 export function drawEye(ctx, x, y, R, open, look = null) {
   let px = 0, py = 0;
   if (look) {
@@ -266,7 +266,7 @@ export class FxLayer {
     this.ctx = canvas.getContext('2d');
     this.cutins = cutins;
     this.skinAccent = COLORS.red;
-    this.skinName = 'MIYORA';
+    this.skinName = 'MIYORI';
     if (skin) this.setSkin(skin);
     this.grab = intro?.grab || null; // her close-up for her intro (GRAB_FRAMES), at rest
     this.grabFrames = intro || {};
@@ -281,7 +281,7 @@ export class FxLayer {
       ? skin.accent.trim()
       : COLORS.red;
     this.skinAccent = accent;
-    this.skinName = String(skin?.characterName || 'Miyora').trim().slice(0, 18).toUpperCase() || 'MIYORA';
+    this.skinName = String(skin?.characterName || 'Miyori').trim().slice(0, 18).toUpperCase() || 'MIYORI';
   }
 
   resize(width, height) {
@@ -542,9 +542,9 @@ export class FxLayer {
     return { break: () => { item.breakAt ||= performance.now(); } };
   }
 
-  // Miyora slips inside a window: a starlight ripple splashes where she dove in, a smooth
+  // Miyori slips inside a window: a starlight ripple splashes where she dove in, a smooth
   // luminous HUD frame traces the window's border in her active skin color, floating starlight
-  // sparkles drift inside, and Miyora playfully peeks from within the window (using her active
+  // sparkles drift inside, and Miyori playfully peeks from within the window (using her active
   // skin's anime cut-in artwork). rect() gives the window now, covers() windows in front of it,
   // look() the pointer for subtle parallax. Handle: leave() retracts her cleanly.
   possess(rect, { covers = () => [], entry = 0, look = () => null } = {}) {
@@ -676,7 +676,7 @@ export class FxLayer {
       ctx.drawImage(c.channels[2], d, -d * 0.3);
       ctx.globalCompositeOperation = 'source-over';
     } else {
-      // Preserve Miyora's drawn anime eyes natively; swap briefly to 'happy' during blink frames
+      // Preserve Miyori's drawn anime eyes natively; swap briefly to 'happy' during blink frames
       const drawCel = GRAB.nativeEyes && cel === 'grab' && open < 0.25 && this.grabFrames.happy ? 'happy' : cel;
       ctx.drawImage(this.grabFrames[drawCel] || this.grab, 0, 0);
       if (!GRAB.nativeEyes && (!OWN_EYES.has(cel) || !this.grabFrames[cel])) {
@@ -898,7 +898,7 @@ export class FxLayer {
     drawEye(this.ctx, x, y, R, open, look);
   }
 
-  // Miyora inside a window (see possess()): luminous starlight HUD frame + floating sparkles +
+  // Miyori inside a window (see possess()): luminous starlight HUD frame + floating sparkles +
   // her active skin's anime peek / eye cut-in inside the window, replacing Capri's old eyes & grin.
   possession(it, r, now, leaving) {
     const { ctx } = this;
@@ -914,13 +914,13 @@ export class FxLayer {
     const vis = enterEase * exitK;
     const entryX = r.x + clamp(it.entry, 16, Math.max(16, r.w - 16));
 
-    // 1. Clipped window interior: soft tinted glass wash, sheen sweep, scanlines, sparkles & Miyora peek
+    // 1. Clipped window interior: soft tinted glass wash, sheen sweep, scanlines, sparkles & Miyori peek
     ctx.save();
     ctx.beginPath();
     ctx.rect(r.x, r.y, r.w, r.h);
     ctx.clip();
 
-    // Soft translucent Miyora starlight glass veil (keeps underlying window legible)
+    // Soft translucent Miyori starlight glass veil (keeps underlying window legible)
     const veil = ctx.createLinearGradient(r.x, r.y, r.x, r.y + r.h);
     veil.addColorStop(0, hexRgba(accent, 0.16 * vis));
     veil.addColorStop(0.5, `rgba(22, 19, 28, ${(0.20 * vis).toFixed(3)})`);
@@ -982,7 +982,7 @@ export class FxLayer {
       ctx.restore();
     }
 
-    // Miyora peeking / anime hologram banner inside the window
+    // Miyori peeking / anime hologram banner inside the window
     const peekT = leaving >= 0 ? exitK : clamp((age - 130) / 230, 0, 1);
     const peekEase = 1 - Math.pow(1 - peekT, 3);
     if (peekEase > 0.02) {
@@ -1026,7 +1026,7 @@ export class FxLayer {
         ctx.fillStyle = bgGlow;
         ctx.fillRect(bx, by, bw, bh);
 
-        // Draw Miyora's anime eyes cut-in centered cleanly inside the banner
+        // Draw Miyori's anime eyes cut-in centered cleanly inside the banner
         const iw = eyesImg.naturalWidth || eyesImg.width || 720;
         const ih = eyesImg.naturalHeight || eyesImg.height || 480;
         const fitScale = Math.max(bw / iw, (bh * 1.45) / ih);
@@ -1055,7 +1055,7 @@ export class FxLayer {
         this.sparkle(bx + bw - cut - 6, by + bh - 6, 10 * peekEase, COLORS.paper, accent);
         ctx.restore();
       } else if (peekImg && r.w >= 160 && r.h >= 120) {
-        // Playful Miyora rising & peeking cleanly from the bottom-right inside the window!
+        // Playful Miyori rising & peeking cleanly from the bottom-right inside the window!
         const iw = peekImg.naturalWidth || peekImg.width || 720;
         const ih = peekImg.naturalHeight || peekImg.height || 480;
         const aspect = iw / Math.max(1, ih);
@@ -1065,7 +1065,7 @@ export class FxLayer {
         const dx = r.x + r.w - dw * 0.96 + px * 0.55;
         const dy = r.y + r.h - dh * (0.95 * peekEase) + bob + py * 0.25;
 
-        // Luminous starlight aura behind Miyora so she stands out on any window background
+        // Luminous starlight aura behind Miyori so she stands out on any window background
         const auraX = dx + dw * 0.66;
         const auraY = dy + dh * 0.48;
         const auraR = Math.max(dw, dh) * 0.52;
@@ -1078,7 +1078,7 @@ export class FxLayer {
         ctx.arc(auraX, auraY, auraR, 0, Math.PI * 2);
         ctx.fill();
 
-        // Decorative holographic ring behind Miyora
+        // Decorative holographic ring behind Miyori
         ctx.save();
         ctx.translate(auraX, auraY);
         ctx.rotate(phase * 0.28);
@@ -1090,13 +1090,13 @@ export class FxLayer {
         ctx.stroke();
         ctx.restore();
 
-        // Miyora's active skin cut-in artwork
+        // Miyori's active skin cut-in artwork
         ctx.save();
         ctx.globalAlpha = clamp(peekEase, 0, 1);
         ctx.drawImage(peekImg, dx, dy, dw, dh);
         ctx.restore();
 
-        // Orbiting glowing Miyora star beside her
+        // Orbiting glowing Miyori star beside her
         drawStar(ctx, dx + dw * 0.34, dy + dh * 0.28 + Math.cos(phase * 1.3) * 4, clamp(dh / 520, 0.26, 0.52) * peekEase, {
           glow: 0.9,
           phase,
@@ -1121,7 +1121,7 @@ export class FxLayer {
       }
     }
 
-    // Crisp Miyora HUD pill in the top-left corner of the window
+    // Crisp Miyori HUD pill in the top-left corner of the window
     if (r.w >= 200 && r.h >= 88 && vis > 0.1) {
       const label = `✦ ${this.skinName} // INSIDE`;
       ctx.save();
@@ -2059,7 +2059,7 @@ export class FxLayer {
               ctx.stroke();
             }
           }
-          // twinkling Miyora starlight glints on the reticle corners
+          // twinkling Miyori starlight glints on the reticle corners
           if (!back && frame >= 6 && x1 - x0 > 90 && y1 - y0 > 60) {
             const open = Math.min(1, (frame - 6) / 3);
             const pulse = 0.75 + 0.25 * Math.sin(now * 0.008);

@@ -34,7 +34,7 @@ const WATCH_MS = 2000; // how often she checks the pointer still reaches her
 const mine = (cfg) => ({ userName: cfg.userName || '', persona: cfg.persona || '', myLines: cfg.myLines || [], memories: cfg.memories || [] });
 
 async function loadSkinAssets(skin) {
-  const fallbackSprite = '../../assets/miyora/sprite-front.png';
+  const fallbackSprite = '../../assets/miyori/sprite-front.png';
   const frontUrl = skin?.sprites?.front || skin?.spriteUrl || fallbackSprite;
   const image = await loadImage(frontUrl).catch(() => loadImage(fallbackSprite));
   const loadOptional = (url) => (url ? loadImage(url).catch(() => null) : Promise.resolve(null));
@@ -46,8 +46,8 @@ async function loadSkinAssets(skin) {
     loadOptional(skin?.sprites?.leftArm),
     loadOptional(skin?.sprites?.rightArm),
     ...CUTINS.map(async (name) => {
-      const url = skin?.cutins?.[name] || `../../assets/miyora/cutin-${name}.png`;
-      const img = await loadImage(url).catch(() => loadImage(`../../assets/miyora/cutin-${name}.png`).catch(() => null));
+      const url = skin?.cutins?.[name] || `../../assets/miyori/cutin-${name}.png`;
+      const img = await loadImage(url).catch(() => loadImage(`../../assets/miyori/cutin-${name}.png`).catch(() => null));
       return [name, img];
     }),
   ]);
@@ -71,8 +71,8 @@ async function boot() {
   const initialSkin = await host.getSkin(config.skin).catch(() => null);
   const [skinAssets, intro] = await Promise.all([
     loadSkinAssets(initialSkin),
-    // her intro: Miyora grabbing the screen, and its drawings with her mouth and arm moving
-    Promise.all(GRAB_FRAMES.map((name) => loadImage(`../../assets/miyora/intro-${name}.webp`).catch(() => null)))
+    // her intro: Miyori grabbing the screen, and its drawings with her mouth and arm moving
+    Promise.all(GRAB_FRAMES.map((name) => loadImage(`../../assets/miyori/intro-${name}.webp`).catch(() => null)))
       // decoded now, not the first time each one shows up (a hitch right on "hi", on the wave)
       .then((cels) => Promise.all(cels.map((cel) => cel && createImageBitmap(cel))))
       .then((cels) => (cels[0] ? Object.fromEntries(GRAB_FRAMES.map((name, i) => [name, cels[i]])) : null)),
@@ -80,7 +80,7 @@ async function boot() {
     document.fonts.load('400 11px "JetBrains Mono"'),
   ]);
   const { image, sprites, cutins } = skinAssets;
-  let activeSkinId = initialSkin?.id || config.skin || 'miyora-default';
+  let activeSkinId = initialSkin?.id || config.skin || 'miyori-default';
   document.documentElement.lang = config.lang;
   // her animations: like Windows, full or reduced (her menu)
   const applyMotion = (setting) => {
@@ -888,5 +888,5 @@ async function boot() {
 }
 
 boot().catch((err) => {
-  console.error('[miyora] boot failed', err);
+  console.error('[miyori] boot failed', err);
 });

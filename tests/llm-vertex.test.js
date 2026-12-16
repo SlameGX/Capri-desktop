@@ -508,3 +508,80 @@ test('Panel show/hide API key button toggles password input visibility when chat
   panel.renderChat(panel.current.chat);
   assert.equal(chatInspect.hidden, true);
 });
+
+test('Instant Talk-to-me: llm.checkReady validates synchronously, main caches/deduplicates models, and Chat.start guards re-entrancy', async () => {
+  const prevVertex = process.env.VERTEX_API_KEY;
+  const prevGcloud = process.env.GOOGLE_CLOUD_API_KEY;
+  delete process.env.VERTEX_API_KEY;
+  delete process.env.GOOGLE_CLOUD_API_KEY;
+
+  try {
+    assert.equal(llm.checkReady('vertex', { apiKeys: {} }).ok, false);
+    assert.equal(llm.checkReady('vertex', { apiKeys: {} }).code, 'nokey');
+    assert.equal(llm.checkReady('vertex', { apiKeys: { vertex: 'AQ.key' } }).ok, true);
+    assert.equal(llm.checkReady('custom', { customUrl: '' }).code, 'nourl');
+    assert.equal(llm.checkReady('custom', { customUrl: 'http://127.0.0.1:8080/v1' }).ok, true);
+    assert.equal(llm.checkReady('ollama', {}).ok, true);
+  } finally {
+    if (prevVertex !== undefined) process.env.VERTEX_API_KEY = prevVertex;
+    if (prevGcloud !== undefined) process.env.GOOGLE_CLOUD_API_KEY = prevGcloud;
+  }
+
+  const mainSrc = fs.readFileSync(path.join(__dirname, '..', 'src', 'main', 'main.js'), 'utf8');
+  assert.match(mainSrc, /MODELS_CACHE_TTL_MS/);
+  assert.match(mainSrc, /refreshModelsInFlight/);
+  assert.match(mainSrc, /llm\.checkReady\(provider/);
+
+  global.matchMedia = global.matchMedia || (() => ({ matches: true, addEventListener: () => {} }));
+  const { Chat } = await import(pathToFileURL(path.join(__dirname, '..', 'src', 'renderer', 'js', 'chat.js')).href);
+
+  let statusCalls = 0;
+  let memoryCalls = 0;
+  let resolveStatus;
+  const statusPromise = new Promise((r) => { resolveStatus = r; });
+
+  const chat = new Chat({
+    capri: { stowed: false, wake: () => {}, perform: () => {}, towardCenter: () => 1 },
+    panel: {
+      minimized: false,
+      chatInput: { focus: () => {}, value: '' },
+      say: () => true,
+    },
+    voice: { play: () => {} },
+    host: {
+      onDesktopObservation: () => {},
+      onChatDelta: () => {},
+      chatStatus: () => { statusCalls++; return statusPromise; },
+      chatMemory: async () => { memoryCalls++; return []; },
+      openApps: async () => [],
+      focusOverlay: () => {},
+    },
+    brain: {
+      lang: 'en',
+      custom: {},
+      t: {
+        chat: {
+          badge: 'CHAT',
+          hello: ['Hi!'],
+          again: ['Back!'],
+          placeholder: 'Type…',
+          send: 'Send',
+          close: 'Close',
+          noteTag: 'AI',
+          note: 'Local',
+          noteCloud: 'Cloud',
+        },
+      },
+    },
+  });
+
+  // Double-clicking "Talk to me" must only issue one chatStatus/chatMemory pair
+  const p1 = chat.start();
+  const p2 = chat.start();
+  resolveStatus({ ok: true, provider: 'vertex', model: 'gemini-2.5-flash', agent: false, local: false, warmup: false });
+  await Promise.all([p1, p2]);
+
+  assert.equal(statusCalls, 1, 'concurrent Talk to me clicks must not duplicate chatStatus IPC calls');
+  assert.equal(memoryCalls, 1, 'chatMemory should load in parallel with chatStatus once');
+  assert.equal(chat.open, true);
+});

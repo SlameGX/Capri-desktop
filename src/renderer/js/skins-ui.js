@@ -7,7 +7,7 @@ import { NEUTRAL, Player } from './acting.js';
 const host = window.host;
 
 let allSkins = [];
-let activeSkinId = 'miyora-default';
+let activeSkinId = 'miyori-default';
 let currentFilter = 'all';
 
 // Studio / Editor state
@@ -305,7 +305,7 @@ function renderSections() {
     {
       key: 'current',
       title: 'Varsayılan Karakter',
-      sub: 'Miyora v1.0 tam rig sürümü',
+      sub: 'Miyori v1.0 tam rig sürümü',
       items: allSkins.filter((s) => s.category === 'current'),
     },
     {
@@ -316,7 +316,7 @@ function renderSections() {
     },
     {
       key: 'variant',
-      title: 'Miyora Renk & Tema Skinleri',
+      title: 'Miyori Renk & Tema Skinleri',
       sub: 'Farklı saç, göz ve kıyafet renk paletleri',
       items: allSkins.filter((s) => s.category === 'variant'),
     },
@@ -397,7 +397,7 @@ async function refresh() {
     host.skinsDir(),
   ]);
   allSkins = list || [];
-  activeSkinId = cfg?.skin || 'miyora-default';
+  activeSkinId = cfg?.skin || 'miyori-default';
   if ($('#skins-dir-path')) $('#skins-dir-path').textContent = dir || '';
   updateCounts();
   renderActiveBanner();

@@ -593,3 +593,51 @@ test('ActionExecutor Kill-Switch ignores pet drag/fling mouse motion while keepi
   assert.equal(res2.approval, 'killswitch');
   assert.equal(killEvents.at(-1)?.reason, 'escape_key');
 });
+
+test('click_element dispatches physical pointer move (preferNative: false) and CapriObserver moves cursor reliably', async () => {
+  const sent = [];
+  const executor = new ActionExecutor({
+    observer: {
+      getForegroundInfo: async () => ({ hwnd: 88, windowId: 88, title: 'NDU - Google Chrome', processName: 'chrome', isMinimized: false, isElevated: false }),
+      sendAction: async (cmd, payload) => {
+        sent.push({ cmd, payload });
+        return { ok: true, method: 'os-sendinput', x: payload.x, y: payload.y };
+      },
+      observe: async () => ({ activeWindow: { windowId: 88, title: 'NDU Haqqında - Google Chrome' }, targetableElements: [] }),
+      pollInputState: async () => ({ cursorX: 120, cursorY: 140, escPressed: false }),
+    },
+    getConfig: () => ({ autonomyMode: 'safe-auto' }),
+    getOverlayBounds: () => ({ x: 0, y: 0, width: 1920, height: 1080 }),
+    getDisplays: () => [{ bounds: { x: 0, y: 0, width: 1920, height: 1080 }, scaleFactor: 1 }],
+  });
+
+  const navLink = {
+    id: 't2',
+    rawId: 'el_15',
+    role: 'link',
+    text: 'NDU haqqında',
+    bounds: { x: 80, y: 120, width: 100, height: 32 },
+    physicalBounds: { x: 80, y: 120, width: 100, height: 32 },
+  };
+
+  const res = await executor.execute(
+    { type: 'click_element', elementId: 't2', button: 'left', double: false },
+    { element: navLink, expectedWindowId: 88, activeWindow: { windowId: 88, title: 'NDU - Google Chrome', processName: 'chrome' }, skipVerify: true },
+  );
+
+  assert.equal(res.status, 'ok');
+  assert.equal(res.method, 'os-sendinput');
+  assert.equal(sent.length, 1);
+  assert.equal(sent[0].cmd, 'act_click');
+  assert.equal(sent[0].payload.preferNative, false, 'on-screen click_element must move physical cursor instead of silent UIA Invoke');
+  assert.equal(sent[0].payload.x, 130);
+  assert.equal(sent[0].payload.y, 136);
+
+  const observerCs = fs.readFileSync(path.join(__dirname, '..', 'src', 'main', 'observer', 'CapriObserver.cs'), 'utf8');
+  assert.match(observerCs, /ExtractBool\(json,\s*"preferNative",\s*false\)/);
+  assert.match(observerCs, /SetCursorPos\(physX,\s*physY\)/);
+  assert.match(observerCs, /MovePointerSmooth\(physX,\s*physY\)/);
+
+  const mainSrc = fs.readFileSync(path.join(__dirname, '..', 'src', 'main', 'main.js'), 'utf8');
+  assert.match(mainSrc, /if\s*\(\s*osPointerGuarded\s*\)\s*return;/);
+});

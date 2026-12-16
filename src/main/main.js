@@ -30,13 +30,13 @@ const demoSteps = require('../../scripts/demo-sequence');
 
 const ROOT = path.resolve(__dirname, '..', '..');
 const DEV = process.argv.includes('--dev');
-const PORT = Number(process.env.MIYORA_PORT || process.env.CAPRI_PORT) || 47823;
+const PORT = Number(process.env.MIYORI_PORT || process.env.CAPRI_PORT) || 47823;
 const SOUND_EXT = /\.(mp3|wav|ogg|m4a)$/i;
 
 const OLLAMA_SITE = 'https://ollama.com';
 
 protocol.registerSchemesAsPrivileged([
-  { scheme: 'miyora', privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true } },
+  { scheme: 'miyori', privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true } },
 ]);
 
 let overlay = null;
@@ -48,9 +48,14 @@ let windowWatch = null;
 let actionExecutor = null;
 // the watcher only speaks when something changes: the overlay asks for this when it (re)loads
 let lastWindows = null;
+const MODELS_CACHE_TTL_MS = 5 * 60 * 1000;
 let chatModels = null; // the provider's models, as last seen (null: not reached)
+let chatModelsKey = null; // config signature matching chatModels
+let chatModelsAt = 0; // timestamp of last successful model refresh
+let refreshModelsInFlight = null; // { key, promise } to deduplicate concurrent refreshes
 let chatError = null;  // why not, when the provider said
 let chatErrorCode = null; // 'nokey' or 'nourl': what her setup should ask for
+let osPointerGuarded = false; // blocks renderer overlay:interactive from re-capturing mouse during OS pointer input
 const chats = new Map(); // id -> AbortController of an answer being streamed
 
 const userSoundsDir = () => path.join(app.getPath('userData'), 'sounds');
@@ -68,7 +73,7 @@ function saveMemory(patch) {
   try {
     fs.writeFileSync(memoryFile(), JSON.stringify({ ...readMemory(), ...patch }));
   } catch (err) {
-    console.error('[miyora] could not save her memory:', err.message);
+    console.error('[miyori] could not save her memory:', err.message);
   }
 }
 function forgetChats() {
@@ -77,11 +82,11 @@ function forgetChats() {
   sendCommand('forget');
 }
 
-// miyora://app/...                 -> files of this repo
-// miyora://app/__userskins__/...   -> the user's custom character skins (same-origin for WebGL & Canvas!)
-// miyora://usersounds/...          -> the user's own sound overrides
+// miyori://app/...                 -> files of this repo
+// miyori://app/__userskins__/...   -> the user's custom character skins (same-origin for WebGL & Canvas!)
+// miyori://usersounds/...          -> the user's own sound overrides
 function serveProtocol() {
-  protocol.handle('miyora', (request) => {
+  protocol.handle('miyori', (request) => {
     const url = new URL(request.url);
     const decodedPath = decodeURIComponent(url.pathname);
     let base = ROOT;
@@ -134,7 +139,7 @@ function rearmOverlay() {
   overlay.setAlwaysOnTop(true, 'screen-saver');
   fitOverlay();
   sendCommand('rearmed'); // click-through again: she waits for the pointer to be on her
-  console.log('[miyora] mouse hook set up again');
+  console.log('[miyori] mouse hook set up again');
 }
 
 // Back on top of everything, the taskbar included (it comes up over her when it's clicked). Twice:
@@ -178,7 +183,7 @@ function createOverlay() {
 
   overlay.setAlwaysOnTop(true, 'screen-saver');
   overlay.setIgnoreMouseEvents(true, { forward: true });
-  overlay.loadURL('miyora://app/src/renderer/index.html');
+  overlay.loadURL('miyori://app/src/renderer/index.html');
   // always shown: put away, she's still there as her biochip in the corner. Sized again first:
   // Windows keeps a new window inside the work area, and resting on the taskbar it covers it too.
   overlay.once('ready-to-show', () => {
@@ -186,14 +191,14 @@ function createOverlay() {
     overlay.showInactive();
   });
   overlay.webContents.on('render-process-gone', (_e, details) => {
-    console.error('[miyora] renderer gone:', details.reason);
+    console.error('[miyori] renderer gone:', details.reason);
   });
   if (DEV) {
     overlay.webContents.on('console-message', (e) => {
       const { level, message, lineNumber, sourceId } = e;
       console.log(`[renderer:${level}] ${message} (${String(sourceId).split('/').pop()}:${lineNumber})`);
     });
-    if (process.env.MIYORA_DEVTOOLS || process.env.CAPRI_DEVTOOLS) overlay.webContents.openDevTools({ mode: 'detach' });
+    if (process.env.MIYORI_DEVTOOLS || process.env.CAPRI_DEVTOOLS) overlay.webContents.openDevTools({ mode: 'detach' });
   }
 }
 
@@ -235,10 +240,10 @@ function playDemo() {
 // Windows only, so only there). Opened without stealing focus; closing it drops her off it.
 let demoWin = null;
 const DEMO_TERMINAL = `<body style="margin:0;background:#161419;color:#b0a392;font:13px/1.7 Consolas,monospace;padding:14px 18px">
-<div style="color:#f0b94a">PS C:\\miyora-workspace&gt; npm test -- starlight</div>
+<div style="color:#f0b94a">PS C:\\miyori-workspace&gt; npm test -- starlight</div>
 <div>&nbsp;&nbsp;GET /starlight</div><div style="color:#ffe394">&nbsp;&nbsp;&nbsp;&nbsp;✓ returns 20 items per page</div>
 <div style="color:#ffe394">&nbsp;&nbsp;&nbsp;&nbsp;✓ paginates with a cursor</div><div style="color:#ffe394">&nbsp;&nbsp;&nbsp;&nbsp;✓ rejects a bad cursor</div>
-<div>&nbsp;&nbsp;6 passing (212ms)</div><div style="color:#f0b94a">PS C:\\miyora-workspace&gt; _</div></body>`;
+<div>&nbsp;&nbsp;6 passing (212ms)</div><div style="color:#f0b94a">PS C:\\miyori-workspace&gt; _</div></body>`;
 
 function demoWindow(open) {
   demoWin?.destroy();
@@ -247,7 +252,7 @@ function demoWindow(open) {
   const b = overlay.getBounds();
   demoWin = new BrowserWindow({
     x: Math.round(b.x + b.width * 0.5 - 310), y: Math.round(b.y + b.height * 0.42), width: 620, height: 300,
-    show: false, alwaysOnTop: true, title: 'miyora-workspace — npm test', backgroundColor: '#161419', autoHideMenuBar: true,
+    show: false, alwaysOnTop: true, title: 'miyori-workspace — npm test', backgroundColor: '#161419', autoHideMenuBar: true,
   });
   demoWin.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(DEMO_TERMINAL)}`);
   demoWin.once('ready-to-show', () => demoWin?.showInactive());
@@ -297,10 +302,10 @@ function openSkinsManager() {
     height: 780,
     minWidth: 860,
     minHeight: 600,
-    title: 'Miyora // Karakter & Skin Stüdyosu',
+    title: 'Miyori // Karakter & Skin Stüdyosu',
     backgroundColor: '#121015',
     autoHideMenuBar: true,
-    icon: path.join(ROOT, 'assets', 'icons', 'miyora.png'),
+    icon: path.join(ROOT, 'assets', 'icons', 'miyori.png'),
     webPreferences: {
       preload: path.join(__dirname, '..', 'preload.js'),
       contextIsolation: true,
@@ -308,7 +313,7 @@ function openSkinsManager() {
       sandbox: true,
     },
   });
-  skinsWin.loadURL('miyora://app/src/renderer/skins.html');
+  skinsWin.loadURL('miyori://app/src/renderer/skins.html');
   skinsWin.on('closed', () => { skinsWin = null; });
 }
 
@@ -602,22 +607,55 @@ function pickModel(cfg = config.load()) {
   return cfg.chatModel || null;
 }
 
-async function refreshModels() {
+function modelsCacheKey(cfg = config.load()) {
+  const provider = cfg.provider || 'ollama';
+  const rawKey = cfg.apiKeys?.[provider] || '';
+  return JSON.stringify([
+    provider,
+    rawKey,
+    provider === 'custom' ? (cfg.customUrl || '') : '',
+    provider === 'vertex' ? (cfg.vertexProject || '') : '',
+    provider === 'vertex' ? (cfg.vertexLocation || 'global') : '',
+  ]);
+}
+
+async function refreshModels({ force = false } = {}) {
   const cfg = config.load();
-  chatError = null;
-  chatErrorCode = null;
-  chatModels = await llm.models(cfg.provider, llmConfig(cfg)).catch((err) => {
-    chatError = err.message;
-    chatErrorCode = err.code || null;
-    return null;
-  });
-  if (Array.isArray(chatModels) && chatModels.length && cfg.chatModel && !chatModels.includes(cfg.chatModel)) {
-    if (cfg.provider === 'custom' || (cfg.provider === 'vertex' && /^gemini-/i.test(cfg.chatModel))) {
-      chatModels = [cfg.chatModel, ...chatModels];
-    }
+  const key = modelsCacheKey(cfg);
+  if (!force && refreshModelsInFlight && refreshModelsInFlight.key === key) {
+    return refreshModelsInFlight.promise;
   }
-  rebuildTray();
-  return chatModels;
+
+  const prevSnapshot = JSON.stringify([chatModels, chatError, chatErrorCode]);
+  const run = (async () => {
+    chatError = null;
+    chatErrorCode = null;
+    let fetched = await llm.models(cfg.provider, llmConfig(cfg)).catch((err) => {
+      chatError = err.message;
+      chatErrorCode = err.code || null;
+      return null;
+    });
+    if (Array.isArray(fetched) && fetched.length && cfg.chatModel && !fetched.includes(cfg.chatModel)) {
+      if (cfg.provider === 'custom' || (cfg.provider === 'vertex' && /^gemini-/i.test(cfg.chatModel))) {
+        fetched = [cfg.chatModel, ...fetched];
+      }
+    }
+    chatModels = fetched;
+    chatModelsKey = key;
+    chatModelsAt = fetched?.length ? Date.now() : 0;
+    const nextSnapshot = JSON.stringify([chatModels, chatError, chatErrorCode]);
+    if (nextSnapshot !== prevSnapshot) {
+      rebuildTray();
+    }
+    return chatModels;
+  })();
+
+  const entry = { key, promise: run };
+  refreshModelsInFlight = entry;
+  run.finally(() => {
+    if (refreshModelsInFlight === entry) refreshModelsInFlight = null;
+  });
+  return run;
 }
 
 // Her answer from the model picked, or from the next one when that one can't: too busy twice in a row
@@ -631,7 +669,7 @@ async function chatWithFallback(cfg, messages, send, signal, streamed) {
     model = pickModel(cfg) || cfg.chatModel || chatModels?.[0];
   }
   if (!model) {
-    throw new Error('Bir model seçilmedi veya bulunamadı. Lütfen Miyora ayarlarından bir model seçin.');
+    throw new Error('Bir model seçilmedi veya bulunamadı. Lütfen Miyori ayarlarından bir model seçin.');
   }
   const tried = new Set();
   let busy = 0;
@@ -658,7 +696,7 @@ async function chatWithFallback(cfg, messages, send, signal, streamed) {
 async function pickProvider(provider) {
   const before = config.load();
   updateConfig({ provider, ...(before.provider !== provider && { chatModel: null }) });
-  await refreshModels();
+  await refreshModels({ force: true });
   if (chatErrorCode) sendCommand('setupKey'); // it needs a key or an address: she asks for it
 }
 
@@ -682,7 +720,7 @@ function promptTelegramToken() {
     return;
   }
   const currentToken = cfg.telegram?.token || '';
-  const ps = `Add-Type -AssemblyName Microsoft.VisualBasic; [Microsoft.VisualBasic.Interaction]::InputBox('Telegram bot tokeninizi girin (@BotFather\\'dan aldığınız token):', 'Miyora Telegram Bot', '${currentToken.replace(/'/g, "''")}')`;
+  const ps = `Add-Type -AssemblyName Microsoft.VisualBasic; [Microsoft.VisualBasic.Interaction]::InputBox('Telegram bot tokeninizi girin (@BotFather\\'dan aldığınız token):', 'Miyori Telegram Bot', '${currentToken.replace(/'/g, "''")}')`;
   execFile('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', ps], (err, out) => {
     if (err) return;
     const token = out.trim();
@@ -690,7 +728,7 @@ function promptTelegramToken() {
       updateConfig({ telegram: { token, enabled: true } });
       dialog.showMessageBox({
         type: 'info',
-        title: 'Miyora Telegram Bot',
+        title: 'Miyori Telegram Bot',
         message: 'Token kaydedildi!\n\nŞimdi telefonunuzdan botunuza bağlanmak için menüden "Telefonu Eşle (PIN Kodu)" seçeneğini tıklayın.',
       });
     }
@@ -702,7 +740,7 @@ function triggerTelegramPairing() {
   if (!cfg.telegram?.token) {
     dialog.showMessageBox({
       type: 'warning',
-      title: 'Miyora Telegram Bot',
+      title: 'Miyori Telegram Bot',
       message: 'Önce bot tokenini ayarlamalısınız!\nMenüden "Bot Tokenini Ayarla..." seçeneğine tıklayın.',
     });
     return;
@@ -715,7 +753,7 @@ function triggerTelegramPairing() {
 
   dialog.showMessageBox({
     type: 'info',
-    title: 'Miyora Telegram Eşleştirme',
+    title: 'Miyori Telegram Eşleştirme',
     message: `Telegram Eşleştirme Kodunuz:\n\n👉  ${pin}  👈\n\nTelefonunuzda Telegram'ı açın ve botunuza şu mesajı gönderin:\n\n/pair ${pin}   (veya /start ${pin})\n\nBu kod 10 dakika geçerlidir. Kod girildikten sonra bot SADECE sizin mesajlarınıza cevap verecektir.`,
   });
 }
@@ -723,13 +761,14 @@ function triggerTelegramPairing() {
 function createTray() {
   const icon = nativeImage.createFromPath(path.join(ROOT, 'assets', 'icons', 'tray.png'));
   tray = new Tray(icon);
-  tray.setToolTip('Miyora');
+  tray.setToolTip('Miyori');
   tray.on('click', () => sendCommand('status'));
   rebuildTray();
 }
 
 function registerIpc() {
   ipcMain.on('overlay:interactive', (_e, on) => {
+    if (osPointerGuarded) return;
     overlay?.setIgnoreMouseEvents(!on, { forward: true });
   });
   ipcMain.on('overlay:rearm', () => rearmOverlay()); // the pointer moved over her and she never heard of it
@@ -749,15 +788,38 @@ function registerIpc() {
   ipcMain.handle('claude:found', () => fs.existsSync(path.dirname(activeHooks().status().file))); // Claude Code keeps its settings there
   ipcMain.on('claude:help', () => shell.openExternal(activeAssistant().help));
   ipcMain.handle('windows:get', () => lastWindows);
-  // talking to her (chat.js): is Ollama there, with a model to talk with
+  // talking to her (chat.js): return immediately from cache or saved config so "Talk to me" opens instantly,
+  // refreshing models asynchronously in the background when stale.
   ipcMain.handle('chat:status', async () => {
     const cfg = config.load(true); // keys may have been edited by hand
     const { provider } = cfg;
+    const ready = llm.checkReady(provider, llmConfig(cfg));
+    if (!ready.ok) {
+      return { ok: false, error: ready.error, code: ready.code, provider };
+    }
+
+    const key = modelsCacheKey(cfg);
+    if (Array.isArray(chatModels) && chatModels.length > 0 && chatModelsKey === key) {
+      const model = pickModel(cfg);
+      if (Date.now() - chatModelsAt > MODELS_CACHE_TTL_MS) {
+        refreshModels().catch(() => {});
+      }
+      llm.warm(provider, model);
+      return { ok: true, provider, model, agent: provider === 'claude', local: llm.isLocal(provider, cfg), warmup: provider === 'ollama' };
+    }
+
+    // If a cloud/API model is already configured and credentials are present (e.g. startup probe still in flight),
+    // open chat immediately without blocking on 20+ network probes.
+    if (cfg.chatModel && provider !== 'ollama' && provider !== 'claude') {
+      refreshModels().catch(() => {});
+      return { ok: true, provider, model: cfg.chatModel, agent: false, local: llm.isLocal(provider, cfg), warmup: false };
+    }
+
     const models = await refreshModels();
     if (!models) return { ok: false, error: chatError || 'offline', code: chatErrorCode, provider };
     if (!models.length) return { ok: false, error: 'nomodel', provider };
-    llm.warm(provider, pickModel()); // loading while you type your first message
-    return { ok: true, provider, model: pickModel(), agent: provider === 'claude', local: llm.isLocal(provider, cfg), warmup: provider === 'ollama' };
+    llm.warm(provider, pickModel(cfg)); // loading while you type your first message
+    return { ok: true, provider, model: pickModel(cfg), agent: provider === 'claude', local: llm.isLocal(provider, cfg), warmup: provider === 'ollama' };
   });
   // her answer, streamed to the overlay piece by piece as `chat:delta`
   ipcMain.handle('chat:send', async (_e, { id, messages }) => {
@@ -889,7 +951,7 @@ function registerIpc() {
   ipcMain.handle('setup:install', () => setup.installOllama((line) => progress({ kind: 'install', line })));
   ipcMain.handle('setup:start', async () => {
     const res = await setup.startOllama();
-    await refreshModels();
+    await refreshModels({ force: true });
     return res;
   });
   ipcMain.handle('setup:pull', async (_e, name) => {
@@ -900,7 +962,7 @@ function registerIpc() {
     try {
       await setup.pullModel(name, (p) => progress({ kind: 'pull', ...p }), abort.signal);
       updateConfig({ provider: 'ollama' });
-      await refreshModels();
+      await refreshModels({ force: true });
       const model = chatModels?.find((m) => m === name || m.startsWith(`${name}:`));
       if (model) updateConfig({ chatModel: model });
       return { ok: true, model };
@@ -928,7 +990,7 @@ function registerIpc() {
     }
     if (url) patch.customUrl = String(url).trim();
     updateConfig(patch);
-    const models = await refreshModels();
+    const models = await refreshModels({ force: true });
     if (models?.length) return { ok: true, model: pickModel(), models };
     const error = models ? 'no model' : chatError || 'offline';
     updateConfig({
@@ -937,7 +999,7 @@ function registerIpc() {
       apiKeys: before.apiKeys,
       customUrl: before.customUrl,
     });
-    await refreshModels();
+    await refreshModels({ force: true });
     return { ok: false, error };
   });
   ipcMain.on('setup:keyPage', (_e, provider) => setup.KEY_PAGES[provider] && shell.openExternal(setup.KEY_PAGES[provider]));
@@ -997,7 +1059,7 @@ function registerIpc() {
     try {
       return fs.readdirSync(userSoundsDir())
         .filter((f) => SOUND_EXT.test(f))
-        .map((f) => ({ name: f.replace(SOUND_EXT, '').toLowerCase(), url: `miyora://usersounds/${encodeURIComponent(f)}` }));
+        .map((f) => ({ name: f.replace(SOUND_EXT, '').toLowerCase(), url: `miyori://usersounds/${encodeURIComponent(f)}` }));
     } catch {
       return [];
     }
@@ -1092,7 +1154,7 @@ async function debugHandler(route, body) {
       const b = overlay.getBounds();
       const win = new BrowserWindow({
         x: b.x + (body.x ?? 300), y: b.y + (body.y ?? 380), width: body.w ?? 720, height: body.h ?? 380,
-        show: false, alwaysOnTop: true, title: `Miyora test window ${id}`, backgroundColor: '#1b181f',
+        show: false, alwaysOnTop: true, title: `Miyori test window ${id}`, backgroundColor: '#1b181f',
       });
       win.loadURL('data:text/html,<body style="background:%231b1726"></body>');
       win.showInactive();
@@ -1149,7 +1211,7 @@ function applyRender() {
     app.commandLine.appendSwitch('enable-unsafe-swiftshader'); // her drawing still needs WebGL, done on the CPU
   }
   // --dev: what Chromium ended up drawing with
-  if (DEV) app.whenReady().then(() => setTimeout(() => console.log('[miyora] display:', render, JSON.stringify(app.getGPUFeatureStatus())), 4000));
+  if (DEV) app.whenReady().then(() => setTimeout(() => console.log('[miyori] display:', render, JSON.stringify(app.getGPUFeatureStatus())), 4000));
 }
 
 function main() {
@@ -1160,7 +1222,7 @@ function main() {
     return;
   }
   app.on('second-instance', () => sendCommand('status'));
-  if (process.platform === 'win32') app.setAppUserModelId('miyora.desktop');
+  if (process.platform === 'win32') app.setAppUserModelId('miyori.desktop');
 
   app.whenReady().then(() => {
     if (!['codex', 'claude'].includes(config.load().assistant)) config.save({ assistant: activeAssistant().id });
@@ -1187,7 +1249,7 @@ function main() {
         }
         callback({ video: sources[0], audio: 'loopback' });
       } catch (err) {
-        console.warn('[miyora] display media loopback handler failed:', err?.message || err);
+        console.warn('[miyori] display media loopback handler failed:', err?.message || err);
         callback({});
       }
     });
@@ -1227,12 +1289,14 @@ function main() {
       clipboardApi: clipboard,
       // Self-Click Guard: disable overlay mouse capture & blur right before OS pointer input
       beforeOsPointerInput: () => {
+        osPointerGuarded = true;
         if (!overlay || overlay.isDestroyed()) return;
         overlay.setFocusable(false);
         overlay.blur();
         overlay.setIgnoreMouseEvents(true, { forward: false });
       },
       afterOsPointerInput: () => {
+        osPointerGuarded = false;
         if (!overlay || overlay.isDestroyed()) return;
         overlay.setIgnoreMouseEvents(true, { forward: true });
       },

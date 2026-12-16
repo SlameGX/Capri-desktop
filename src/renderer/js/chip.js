@@ -1,11 +1,11 @@
-// Miyora's two small forms, each on its own little canvas, drawn smoothly while on screen.
+// Miyori's two small forms, each on its own little canvas, drawn smoothly while on screen.
 //
-// Mask (Sleep Mode): when Miyora falls asleep, she condenses into a small glowing celestial star
+// Mask (Sleep Mode): when Miyori falls asleep, she condenses into a small glowing celestial star
 // in her warm honey-amber gold & ivory palette, softly breathing and twinkling where she rested.
 // Moving the pointer over the star stirs and brightens it (app.js wakes her).
 //
 // Chip (Put Away / Ctrl+Alt+C): stowed neatly into the bottom-left corner as a compact glowing star.
-// Pulses brightly with golden rays when waiting on you. Click it and Miyora returns (app.js).
+// Pulses brightly with golden rays when waiting on you. Click it and Miyori returns (app.js).
 
 import { COLORS, drawStar } from './fx.js';
 import { rand, reducedMotion } from './util.js';

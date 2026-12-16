@@ -1,11 +1,11 @@
-// What Miyora says across all supported languages.
+// What Miyori says across all supported languages.
 
 export const LINES = {
   fr: {
     state: { work: 'EN COURS', done: 'TERMINÉ', alert: 'ATTENTE', error: 'ERREUR', info: 'SYNC', idle: 'VEILLE' },
     hello: [
       'Connexion établie. Salut !',
-      'Miyora en ligne. On bosse sur quoi ?',
+      'Miyori en ligne. On bosse sur quoi ?',
       'Je suis réveillée. Je surveille {project}.',
       'Lumière allumée. Je suis là.',
     ],
@@ -210,7 +210,7 @@ export const LINES = {
       nameNow: 'Pour l’instant, je t’appelle {name}.',
       namePlaceholder: 'Ton prénom…',
       persona: 'Tu veux me changer un peu ?',
-      personaHow: 'Dis-moi comment être, avec tes mots : plus taquine, plus douce, plus calme… Ça vaut pour notre chat. Je reste Miyora.',
+      personaHow: 'Dis-moi comment être, avec tes mots : plus taquine, plus douce, plus calme… Ça vaut pour notre chat. Je reste Miyori.',
       personaNow: 'En ce moment : « {persona} »',
       personaPlaceholder: 'Plus taquine, plus chaleureuse…',
       lines: 'Des phrases à toi, que je dirai de temps en temps ?',
@@ -225,10 +225,10 @@ export const LINES = {
       saved: 'C’est noté.', savedHow: 'Tu peux tout changer quand tu veux : clic droit sur moi › La personnaliser.',
       named: 'Noté, {name}.',
       remembered: 'Noté, je m’en souviendrai.',
-      onlineName: ['De retour, {name}.', 'Salut {name}. Je suis là.', 'Miyora en ligne. Salut, {name}.'],
+      onlineName: ['De retour, {name}.', 'Salut {name}. Je suis là.', 'Miyori en ligne. Salut, {name}.'],
     },
     welcome: {
-      hi: 'Salut, moi c’est Miyora.',
+      hi: 'Salut, moi c’est Miyori.',
       alone: 'Pas de Claude Code ici, pas de boulot : je reste juste sur ton bureau avec toi.',
       about: 'Je vis sur ton bureau et je réagis à ce que fait Claude Code sur ce PC. Sans lui, je traîne juste dans le coin, et c’est très bien aussi.',
       connect: 'Tu veux que je me branche sur Claude Code ? Un clic, puis ferme complètement Claude Code et rouvre-le.',
@@ -243,7 +243,7 @@ export const LINES = {
       afterInstall: 'Quand tu l’as, fais clic droit sur moi › « Installer les hooks Claude Code ».',
       failed: 'Je n’ai pas pu me brancher : {error}',
     },
-    online: ['Miyora en ligne.', 'De retour sur ton bureau.'],
+    online: ['Miyori en ligne.', 'De retour sur ton bureau.'],
     // Windows a coupé ses animations : elle bouge à peine, et le dit une fois
     motion: { line: 'Windows a coupé ses animations, alors je bouge à peine.', quote: 'Tu veux que je bouge quand même ? Tu pourras changer ça dans mon menu › Animations.', full: 'Bouge !', still: 'Reste calme' },
     status: 'Claude travaille sur {project} depuis {time}.',
@@ -265,7 +265,7 @@ export const LINES = {
     state: { work: 'RUNNING', done: 'DONE', alert: 'WAITING', error: 'ERROR', info: 'SYNC', idle: 'IDLE' },
     hello: [
       'Link established. Hey there!',
-      'Miyora online. What are we building?',
+      'Miyori online. What are we building?',
       'Wide awake and watching {project}.',
       'Starlight warm. I’m here.',
     ],
@@ -456,7 +456,7 @@ export const LINES = {
       nameNow: 'Right now I call you {name}.',
       namePlaceholder: 'Your name…',
       persona: 'Want to change me a little?',
-      personaHow: 'Tell me how to be, in your own words: more teasing, softer, calmer… It’s for our chat. I stay Miyora.',
+      personaHow: 'Tell me how to be, in your own words: more teasing, softer, calmer… It’s for our chat. I stay Miyori.',
       personaNow: 'Right now: “{persona}”',
       personaPlaceholder: 'More teasing, warm and cozy…',
       lines: 'Lines of yours, for me to say now and then?',
@@ -471,10 +471,10 @@ export const LINES = {
       saved: 'Got it.', savedHow: 'You can change any of it later: right-click me › Make her yours.',
       named: 'Got it, {name}.',
       remembered: 'Got it, I’ll remember.',
-      onlineName: ['Back, {name}.', 'Hey {name}. I’m here.', 'Miyora online. Hi, {name}.'],
+      onlineName: ['Back, {name}.', 'Hey {name}. I’m here.', 'Miyori online. Hi, {name}.'],
     },
     welcome: {
-      hi: 'Hey, I’m Miyora.',
+      hi: 'Hey, I’m Miyori.',
       alone: 'No Claude Code here, no work: I’ll just hang out on your desktop with you.',
       about: 'I live on your desktop and react to what Claude Code does on this PC. Without it, I just hang out here, and that’s fine too.',
       connect: 'Want me to plug into Claude Code? One click, then close Claude Code completely and open it again.',
@@ -489,7 +489,7 @@ export const LINES = {
       afterInstall: 'Once you have it, right-click me › “Install Claude Code hooks”.',
       failed: 'I couldn’t plug in: {error}',
     },
-    online: ['Miyora online.', 'Back on your desktop.'],
+    online: ['Miyori online.', 'Back on your desktop.'],
     // Windows has its animations off: she barely moves, and says so once
     motion: { line: 'Windows has its animations turned off, so I’m barely moving.', quote: 'Want me to move anyway? You can change it later in my menu › Animations.', full: 'Move!', still: 'Stay calm' },
     status: 'Claude has been working on {project} for {time}.',
@@ -510,7 +510,7 @@ export const LINES = {
     state: { work: 'EN CURSO', done: 'LISTO', alert: 'ESPERA', error: 'ERROR', info: 'SYNC', idle: 'REPOSO' },
     hello: [
       'Conexión establecida. ¡Hola!',
-      'Miyora en línea. ¿En qué trabajamos?',
+      'Miyori en línea. ¿En qué trabajamos?',
       'Bien despierta. Vigilo {project}.',
       'Luz encendida. Aquí estoy.',
     ],
@@ -698,7 +698,7 @@ export const LINES = {
       nameNow: 'Ahora mismo te llamo {name}.',
       namePlaceholder: 'Tu nombre…',
       persona: '¿Quieres cambiarme un poco?',
-      personaHow: 'Dime cómo ser, con tus palabras: más burlona, más dulce, más tranquila… Vale para nuestro chat. Sigo siendo Miyora.',
+      personaHow: 'Dime cómo ser, con tus palabras: más burlona, más dulce, más tranquila… Vale para nuestro chat. Sigo siendo Miyori.',
       personaNow: 'Ahora mismo: «{persona}»',
       personaPlaceholder: 'Más burlona y cálida…',
       lines: '¿Frases tuyas, para que las diga de vez en cuando?',
@@ -713,10 +713,10 @@ export const LINES = {
       saved: 'Anotado.', savedHow: 'Puedes cambiarlo todo cuando quieras: clic derecho sobre mí › Personalizarla.',
       named: 'Anotado, {name}.',
       remembered: 'Anotado, lo recordaré.',
-      onlineName: ['De vuelta, {name}.', 'Hola {name}. Aquí estoy.', 'Miyora en línea. Hola, {name}.'],
+      onlineName: ['De vuelta, {name}.', 'Hola {name}. Aquí estoy.', 'Miyori en línea. Hola, {name}.'],
     },
     welcome: {
-      hi: 'Hola, soy Miyora.',
+      hi: 'Hola, soy Miyori.',
       alone: 'Aquí no hay Claude Code ni trabajo: me quedo en tu escritorio contigo.',
       about: 'Vivo en tu escritorio y reacciono a lo que hace Claude Code en este PC. Sin él, simplemente ando por aquí, y también está bien.',
       connect: '¿Quieres que me conecte a Claude Code? Un clic, y luego cierra Claude Code por completo y vuelve a abrirlo.',
@@ -731,7 +731,7 @@ export const LINES = {
       afterInstall: 'Cuando lo tengas, clic derecho sobre mí › «Instalar los hooks de Claude Code».',
       failed: 'No pude conectarme: {error}',
     },
-    online: ['Miyora en línea.', 'De vuelta en tu escritorio.'],
+    online: ['Miyori en línea.', 'De vuelta en tu escritorio.'],
     // Windows tiene las animaciones desactivadas: apenas se mueve, y lo dice una vez
     motion: { line: 'Windows tiene las animaciones desactivadas, así que apenas me muevo.', quote: '¿Quieres que me mueva igual? Puedes cambiarlo en mi menú › Animaciones.', full: '¡Muévete!', still: 'Quédate tranquila' },
     status: 'Claude lleva {time} trabajando en {project}.',
@@ -754,7 +754,7 @@ export const LINES = {
     state: { work: 'RODANDO', done: 'PRONTO', alert: 'ESPERA', error: 'ERRO', info: 'SYNC', idle: 'OCIOSA' },
     hello: [
       'Conexão estabelecida. Oi!',
-      'Miyora online. No que a gente vai trabalhar?',
+      'Miyori online. No que a gente vai trabalhar?',
       'Bem acordada e de olho em {project}.',
       'Luz acesa. Tô aqui.',
     ],
@@ -942,7 +942,7 @@ export const LINES = {
       nameNow: 'Agora eu te chamo de {name}.',
       namePlaceholder: 'Seu nome…',
       persona: 'Quer me mudar um pouco?',
-      personaHow: 'Me diz como ser, com as suas palavras: mais provocadora, mais doce, mais calma… Vale pro nosso chat. Continuo sendo a Miyora.',
+      personaHow: 'Me diz como ser, com as suas palavras: mais provocadora, mais doce, mais calma… Vale pro nosso chat. Continuo sendo a Miyori.',
       personaNow: 'Agora: “{persona}”',
       personaPlaceholder: 'Mais carinhosa e animada…',
       lines: 'Frases suas, pra eu falar de vez em quando?',
@@ -957,10 +957,10 @@ export const LINES = {
       saved: 'Anotado.', savedHow: 'Dá pra mudar tudo quando quiser: botão direito em mim › Personalizar.',
       named: 'Anotado, {name}.',
       remembered: 'Anotado, vou lembrar.',
-      onlineName: ['De volta, {name}.', 'Oi {name}. Tô aqui.', 'Miyora online. Oi, {name}.'],
+      onlineName: ['De volta, {name}.', 'Oi {name}. Tô aqui.', 'Miyori online. Oi, {name}.'],
     },
     welcome: {
-      hi: 'Oi, eu sou a Miyora.',
+      hi: 'Oi, eu sou a Miyori.',
       alone: 'Sem Claude Code aqui, sem trabalho: eu só fico no seu desktop com você.',
       about: 'Eu moro na sua área de trabalho e reajo ao que o Claude Code faz neste PC. Sem ele, eu só fico por aqui de boa, e tudo bem também.',
       connect: 'Quer que eu me conecte ao Claude Code? Um clique, depois feche o Claude Code completamente e abra de novo.',
@@ -975,7 +975,7 @@ export const LINES = {
       afterInstall: 'Quando tiver instalado, clique com o botão direito em mim › “Instalar os hooks do Claude Code”.',
       failed: 'Não consegui me conectar: {error}',
     },
-    online: ['Miyora online.', 'De volta na sua área de trabalho.'],
+    online: ['Miyori online.', 'De volta na sua área de trabalho.'],
     // o Windows está com as animações desligadas: ela quase não se mexe, e avisa uma vez
     motion: { line: 'O Windows está com as animações desligadas, então eu quase não me mexo.', quote: 'Quer que eu me mexa mesmo assim? Dá pra mudar depois no meu menu › Animações.', full: 'Se mexe!', still: 'Fica quieta' },
     status: 'O Claude tá trabalhando em {project} há {time}.',

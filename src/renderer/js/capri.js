@@ -17,11 +17,11 @@ const DOZE_AFTER = 20 * 1000; // asleep this long, she comes apart down to her m
 const GRAVITY = 2600; // px/s²
 const THIGH = 73;     // hip to knee, sprite px (see sprite.js)
 
-const UPLINK_DAY = 'miyora.uplinkDay'; // the last day she sent the starlight signal up
+const UPLINK_DAY = 'miyori.uplinkDay'; // the last day she sent the starlight signal up
 
-const GREEN = [1.0, 0.89, 0.58];   // Miyora starlight cream-gold
-const INK = [0.10, 0.09, 0.11];    // Miyora charcoal obsidian
-const RED = [0.94, 0.73, 0.29];    // Miyora honey-amber gold
+const GREEN = [1.0, 0.89, 0.58];   // Miyori starlight cream-gold
+const INK = [0.10, 0.09, 0.11];    // Miyori charcoal obsidian
+const RED = [0.94, 0.73, 0.29];    // Miyori honey-amber gold
 
 const FAST_DRAG_DIST_PX = 135;
 const FAST_DRAG_SPEED_PX_S = 820;
@@ -2825,7 +2825,7 @@ export class Capri {
   // Her intro, when she starts: she grabs your screen by its edges, huge, says hi, then her hands
   // slip and she dives down to where she stands, and her body unfolds from her face (fx.intro).
   // `still`: no motion, it comes and goes where it is (Windows' animations off).
-  async intro(at, { label = 'hi', caption = 'MIYORA DESKTOP', still = reducedMotion.matches } = {}) {
+  async intro(at, { label = 'hi', caption = 'MIYORI DESKTOP', still = reducedMotion.matches } = {}) {
     const p = this.p;
     this.pos = { ...at };
     this.faceCenter();

@@ -1,14 +1,14 @@
 'use strict';
 
-// Character & Skin Manager for Miyora Desktop.
-// Lists built-in Miyora default skin, Miyora theme variants,
+// Character & Skin Manager for Miyori Desktop.
+// Lists built-in Miyori default skin, Miyori theme variants,
 // and user-created custom characters in userData/skins/.
 
 const fs = require('node:fs');
 const path = require('node:path');
 const { app } = require('electron');
 
-const DEFAULT_SKIN_ID = 'miyora-default';
+const DEFAULT_SKIN_ID = 'miyori-default';
 
 const RIG_MODES = {
   capri: 0,   // Legacy mirrored-arm rig
@@ -21,55 +21,55 @@ const FACE_KEYS = ['calm', 'aside', 'smug', 'wide', 'look', 'laugh', 'many', 'gr
 const CUTIN_KEYS = ['grin', 'laugh', 'eyes', 'many', 'look'];
 const IMAGE_EXT = /\.(png|webp|jpe?g)$/i;
 
-const DEFAULT_RIM = [0.94, 0.73, 0.29]; // Miyora honey-amber gold
+const DEFAULT_RIM = [0.94, 0.73, 0.29]; // Miyori honey-amber gold
 
 function appUrl(relPath) {
-  return `miyora://app/${relPath.replace(/^\/+/, '').replace(/\\/g, '/')}`;
+  return `miyori://app/${relPath.replace(/^\/+/, '').replace(/\\/g, '/')}`;
 }
 
 function userSkinUrl(folder, file, mtime = 0) {
   const q = mtime ? `?v=${Math.floor(mtime)}` : '';
-  return `miyora://app/__userskins__/${encodeURIComponent(folder)}/${encodeURIComponent(file)}${q}`;
+  return `miyori://app/__userskins__/${encodeURIComponent(folder)}/${encodeURIComponent(file)}${q}`;
 }
 
 function defaultFaces() {
   return {
-    calm: appUrl('assets/miyora/face-calm.png'),
-    aside: appUrl('assets/miyora/face-aside.png'),
-    smug: appUrl('assets/miyora/face-smug.png'),
-    wide: appUrl('assets/miyora/face-wide.png'),
-    look: appUrl('assets/miyora/face-look.png'),
-    laugh: appUrl('assets/miyora/face-laugh.png'),
-    many: appUrl('assets/miyora/face-many.png'),
-    grin: appUrl('assets/miyora/face-default.png'),
-    handshake: appUrl('assets/miyora/face-smug.png'),
+    calm: appUrl('assets/miyori/face-calm.png'),
+    aside: appUrl('assets/miyori/face-aside.png'),
+    smug: appUrl('assets/miyori/face-smug.png'),
+    wide: appUrl('assets/miyori/face-wide.png'),
+    look: appUrl('assets/miyori/face-look.png'),
+    laugh: appUrl('assets/miyori/face-laugh.png'),
+    many: appUrl('assets/miyori/face-many.png'),
+    grin: appUrl('assets/miyori/face-default.png'),
+    handshake: appUrl('assets/miyori/face-smug.png'),
   };
 }
 
 function defaultCutins() {
   return {
-    grin: appUrl('assets/miyora/cutin-grin.png'),
-    laugh: appUrl('assets/miyora/cutin-laugh.png'),
-    eyes: appUrl('assets/miyora/cutin-eyes.png'),
-    many: appUrl('assets/miyora/cutin-many.png'),
-    look: appUrl('assets/miyora/cutin-look.png'),
+    grin: appUrl('assets/miyori/cutin-grin.png'),
+    laugh: appUrl('assets/miyori/cutin-laugh.png'),
+    eyes: appUrl('assets/miyori/cutin-eyes.png'),
+    many: appUrl('assets/miyori/cutin-many.png'),
+    look: appUrl('assets/miyori/cutin-look.png'),
   };
 }
 
-function miyoraSprites() {
+function miyoriSprites() {
   return {
-    front: appUrl('assets/miyora/sprite-front.png'),
-    left: appUrl('assets/miyora/sprite-left.png'),
-    right: appUrl('assets/miyora/sprite-right.png'),
-    leftBody: appUrl('assets/miyora/sprite-left-body.png'),
-    rightBody: appUrl('assets/miyora/sprite-right-body.png'),
-    leftArm: appUrl('assets/miyora/sprite-left-arm.png'),
-    rightArm: appUrl('assets/miyora/sprite-right-arm.png'),
+    front: appUrl('assets/miyori/sprite-front.png'),
+    left: appUrl('assets/miyori/sprite-left.png'),
+    right: appUrl('assets/miyori/sprite-right.png'),
+    leftBody: appUrl('assets/miyori/sprite-left-body.png'),
+    rightBody: appUrl('assets/miyori/sprite-right-body.png'),
+    leftArm: appUrl('assets/miyori/sprite-left-arm.png'),
+    rightArm: appUrl('assets/miyori/sprite-right-arm.png'),
   };
 }
 
-function miyoraColorAssets(folder, portraitFile = 'face-default.webp') {
-  const base = `assets/miyora/skins/${folder}`;
+function miyoriColorAssets(folder, portraitFile = 'face-default.webp') {
+  const base = `assets/miyori/skins/${folder}`;
   const u = (file) => appUrl(`${base}/${file}`);
   return {
     spriteUrl: u('sprite-front.webp'),
@@ -105,7 +105,7 @@ function miyoraColorAssets(folder, portraitFile = 'face-default.webp') {
   };
 }
 
-function miyoraRig() {
+function miyoriRig() {
   return {
     front: {
       profile: 'front',
@@ -187,20 +187,20 @@ function getBuiltinSkins() {
   return withBuiltinSprites([
     // ---------- CURRENT DEFAULT ----------
     {
-      id: 'miyora-default',
-      name: 'Miyora (Varsayılan · Tam Rig)',
-      characterName: 'Miyora',
+      id: 'miyori-default',
+      name: 'Miyori (Varsayılan · Tam Rig)',
+      characterName: 'Miyori',
       category: 'current',
       badge: 'VARSAYILAN · v1.0',
       commit: 'HEAD',
-      author: 'Miyora Studio',
-      description: 'Tam donanımlı Miyora. Ön, sol ve sağ açı iskelet rigi, 8 yüz ifadesi, 5 cut-in şeridi, sıcak amber ışık hattı ve ekran tutan açılış introsu.',
+      author: 'Miyori Studio',
+      description: 'Tam donanımlı Miyori. Ön, sol ve sağ açı iskelet rigi, 8 yüz ifadesi, 5 cut-in şeridi, sıcak amber ışık hattı ve ekran tutan açılış introsu.',
       rigMode: 'rigged',
-      spriteUrl: appUrl('assets/miyora/sprite-front.png'),
-      previewUrl: appUrl('assets/miyora/sprite-front.png'),
-      portraitUrl: appUrl('assets/miyora/face-default.png'),
-      sprites: miyoraSprites(),
-      rig: miyoraRig(),
+      spriteUrl: appUrl('assets/miyori/sprite-front.png'),
+      previewUrl: appUrl('assets/miyori/sprite-front.png'),
+      portraitUrl: appUrl('assets/miyori/face-default.png'),
+      sprites: miyoriSprites(),
+      rig: miyoriRig(),
       faces: defaultFaces(),
       cutins: defaultCutins(),
       shader: {
@@ -214,19 +214,19 @@ function getBuiltinSkins() {
       builtin: true,
     },
 
-    // ---------- BUILT-IN MIYORA COLOR SKINS ----------
+    // ---------- BUILT-IN MIYORI COLOR SKINS ----------
     {
-      id: 'miyora-sakura',
-      name: 'Miyora · Sakura Blossom',
-      characterName: 'Miyora',
+      id: 'miyori-sakura',
+      name: 'Miyori · Sakura Blossom',
+      characterName: 'Miyori',
       category: 'variant',
       badge: 'RENK · SAKURA',
       commit: 'theme',
-      author: 'Miyora Studio',
-      description: 'Pastel kiraz çiçeği pembe saç, gül kırmızısı gözler, mürdüm-vişne ceket ve pudra krem detaylarla Sakura Miyora.',
+      author: 'Miyori Studio',
+      description: 'Pastel kiraz çiçeği pembe saç, gül kırmızısı gözler, mürdüm-vişne ceket ve pudra krem detaylarla Sakura Miyori.',
       rigMode: 'rigged',
-      ...miyoraColorAssets('sakura', 'face-laugh.webp'),
-      rig: miyoraRig(),
+      ...miyoriColorAssets('sakura', 'face-laugh.webp'),
+      rig: miyoriRig(),
       shader: {
         grade: 0,
         sparkle: 0.30,
@@ -238,17 +238,17 @@ function getBuiltinSkins() {
       builtin: true,
     },
     {
-      id: 'miyora-crimson',
-      name: 'Miyora · Crimson Eclipse',
-      characterName: 'Miyora',
+      id: 'miyori-crimson',
+      name: 'Miyori · Crimson Eclipse',
+      characterName: 'Miyori',
       category: 'variant',
       badge: 'RENK · KRİMZON',
       commit: 'theme',
-      author: 'Miyora Studio',
-      description: 'Yakut kızılı saç, parlayan kırmızı gözler ve koyu bordo sokak ceketiyle ateşli Crimson Miyora.',
+      author: 'Miyori Studio',
+      description: 'Yakut kızılı saç, parlayan kırmızı gözler ve koyu bordo sokak ceketiyle ateşli Crimson Miyori.',
       rigMode: 'rigged',
-      ...miyoraColorAssets('crimson', 'face-smug.webp'),
-      rig: miyoraRig(),
+      ...miyoriColorAssets('crimson', 'face-smug.webp'),
+      rig: miyoriRig(),
       shader: {
         grade: 0,
         sparkle: 0.28,
@@ -260,17 +260,17 @@ function getBuiltinSkins() {
       builtin: true,
     },
     {
-      id: 'miyora-midnight',
-      name: 'Miyora · Midnight Sapphire',
-      characterName: 'Miyora',
+      id: 'miyori-midnight',
+      name: 'Miyori · Midnight Sapphire',
+      characterName: 'Miyori',
       category: 'variant',
       badge: 'RENK · SAFİR',
       commit: 'theme',
-      author: 'Miyora Studio',
-      description: 'Safir gece mavisi saç, parlayan gök mavisi gözler, lacivert ceket ve ay ışığı beyazı detaylarla Midnight Miyora.',
+      author: 'Miyori Studio',
+      description: 'Safir gece mavisi saç, parlayan gök mavisi gözler, lacivert ceket ve ay ışığı beyazı detaylarla Midnight Miyori.',
       rigMode: 'rigged',
-      ...miyoraColorAssets('midnight', 'face-calm.webp'),
-      rig: miyoraRig(),
+      ...miyoriColorAssets('midnight', 'face-calm.webp'),
+      rig: miyoriRig(),
       shader: {
         grade: 0,
         sparkle: 0.32,
@@ -282,17 +282,17 @@ function getBuiltinSkins() {
       builtin: true,
     },
     {
-      id: 'miyora-emerald',
-      name: 'Miyora · Emerald Mint',
-      characterName: 'Miyora',
+      id: 'miyori-emerald',
+      name: 'Miyori · Emerald Mint',
+      characterName: 'Miyori',
       category: 'variant',
       badge: 'RENK · ZÜMRÜT',
       commit: 'theme',
-      author: 'Miyora Studio',
-      description: 'Zümrüt-nane yeşili saç, canlı yeşim gözler, derin orman yeşili ceket ve ferah mint detaylarla Emerald Miyora.',
+      author: 'Miyori Studio',
+      description: 'Zümrüt-nane yeşili saç, canlı yeşim gözler, derin orman yeşili ceket ve ferah mint detaylarla Emerald Miyori.',
       rigMode: 'rigged',
-      ...miyoraColorAssets('emerald', 'face-look.webp'),
-      rig: miyoraRig(),
+      ...miyoriColorAssets('emerald', 'face-look.webp'),
+      rig: miyoriRig(),
       shader: {
         grade: 0,
         sparkle: 0.28,
@@ -304,17 +304,17 @@ function getBuiltinSkins() {
       builtin: true,
     },
     {
-      id: 'miyora-amethyst',
-      name: 'Miyora · Amethyst Phantom',
-      characterName: 'Miyora',
+      id: 'miyori-amethyst',
+      name: 'Miyori · Amethyst Phantom',
+      characterName: 'Miyori',
       category: 'variant',
       badge: 'RENK · AMETİST',
       commit: 'theme',
-      author: 'Miyora Studio',
-      description: 'Ametist-lavanta saç, menekşe gözler, kraliyet moru ceket ve yumuşak lila tonlarıyla mistik Amethyst Miyora.',
+      author: 'Miyori Studio',
+      description: 'Ametist-lavanta saç, menekşe gözler, kraliyet moru ceket ve yumuşak lila tonlarıyla mistik Amethyst Miyori.',
       rigMode: 'rigged',
-      ...miyoraColorAssets('amethyst', 'face-smug.webp'),
-      rig: miyoraRig(),
+      ...miyoriColorAssets('amethyst', 'face-smug.webp'),
+      rig: miyoriRig(),
       shader: {
         grade: 0,
         sparkle: 0.34,
@@ -326,17 +326,17 @@ function getBuiltinSkins() {
       builtin: true,
     },
     {
-      id: 'miyora-frost',
-      name: 'Miyora · Arctic Frost',
-      characterName: 'Miyora',
+      id: 'miyori-frost',
+      name: 'Miyori · Arctic Frost',
+      characterName: 'Miyori',
       category: 'variant',
       badge: 'RENK · BUZ',
       commit: 'theme',
-      author: 'Miyora Studio',
-      description: 'Platin gümüş-beyaz saç, buzul turkuaz gözler, soğuk çelik mavisi ceket ve kar beyazı detaylarla Frost Miyora.',
+      author: 'Miyori Studio',
+      description: 'Platin gümüş-beyaz saç, buzul turkuaz gözler, soğuk çelik mavisi ceket ve kar beyazı detaylarla Frost Miyori.',
       rigMode: 'rigged',
-      ...miyoraColorAssets('frost', 'face-calm.webp'),
-      rig: miyoraRig(),
+      ...miyoriColorAssets('frost', 'face-calm.webp'),
+      rig: miyoriRig(),
       shader: {
         grade: 0,
         sparkle: 0.42,
@@ -348,17 +348,17 @@ function getBuiltinSkins() {
       builtin: true,
     },
     {
-      id: 'miyora-cyber',
-      name: 'Miyora · Neon Cyan',
-      characterName: 'Miyora',
+      id: 'miyori-cyber',
+      name: 'Miyori · Neon Cyan',
+      characterName: 'Miyori',
       category: 'variant',
       badge: 'RENK · NEON',
       commit: 'theme',
-      author: 'Miyora Studio',
-      description: 'Turkuaz saç, elektrik cyan gözler, koyu petrol ceket ve neon parıltıyla Neon Cyan Miyora.',
+      author: 'Miyori Studio',
+      description: 'Turkuaz saç, elektrik cyan gözler, koyu petrol ceket ve neon parıltıyla Neon Cyan Miyori.',
       rigMode: 'rigged',
-      ...miyoraColorAssets('cyber', 'face-look.webp'),
-      rig: miyoraRig(),
+      ...miyoriColorAssets('cyber', 'face-look.webp'),
+      rig: miyoriRig(),
       shader: {
         grade: 0,
         sparkle: 0.36,
@@ -370,17 +370,17 @@ function getBuiltinSkins() {
       builtin: true,
     },
     {
-      id: 'miyora-sunset',
-      name: 'Miyora · Sunset Amber',
-      characterName: 'Miyora',
+      id: 'miyori-sunset',
+      name: 'Miyori · Sunset Amber',
+      characterName: 'Miyori',
       category: 'variant',
       badge: 'RENK · TURUNCU',
       commit: 'theme',
-      author: 'Miyora Studio',
-      description: 'Bakır-sonbahar saç, sıcak kehribar gözler, koyu espresso-bronz ceket ve şeftali krem detaylarla Sunset Miyora.',
+      author: 'Miyori Studio',
+      description: 'Bakır-sonbahar saç, sıcak kehribar gözler, koyu espresso-bronz ceket ve şeftali krem detaylarla Sunset Miyori.',
       rigMode: 'rigged',
-      ...miyoraColorAssets('sunset', 'face-default.webp'),
-      rig: miyoraRig(),
+      ...miyoriColorAssets('sunset', 'face-default.webp'),
+      rig: miyoriRig(),
       shader: {
         grade: 0,
         sparkle: 0.28,
@@ -392,17 +392,17 @@ function getBuiltinSkins() {
       builtin: true,
     },
     {
-      id: 'miyora-rose',
-      name: 'Miyora · Warm Rose',
-      characterName: 'Miyora',
+      id: 'miyori-rose',
+      name: 'Miyori · Warm Rose',
+      characterName: 'Miyori',
       category: 'variant',
       badge: 'RENK · GÜL',
       commit: 'theme',
-      author: 'Miyora Studio',
-      description: 'Gül altını saç, sıcak mercan gözler, gül-kakao ceket ve şeftali krem detaylarla Warm Rose Miyora.',
+      author: 'Miyori Studio',
+      description: 'Gül altını saç, sıcak mercan gözler, gül-kakao ceket ve şeftali krem detaylarla Warm Rose Miyori.',
       rigMode: 'rigged',
-      ...miyoraColorAssets('rose', 'face-laugh.webp'),
-      rig: miyoraRig(),
+      ...miyoriColorAssets('rose', 'face-laugh.webp'),
+      rig: miyoriRig(),
       shader: {
         grade: 0,
         sparkle: 0.25,
@@ -414,17 +414,17 @@ function getBuiltinSkins() {
       builtin: true,
     },
     {
-      id: 'miyora-starlight',
-      name: 'Miyora · Starlight Gold',
-      characterName: 'Miyora',
+      id: 'miyori-starlight',
+      name: 'Miyori · Starlight Gold',
+      characterName: 'Miyori',
       category: 'variant',
       badge: 'RENK · ALTIN',
       commit: 'theme',
-      author: 'Miyora Studio',
-      description: 'Şampanya sarısı saç, parlayan yıldız altını gözler, obsidyen-altın ceket ve yoğun parıltı efektli Starlight Miyora.',
+      author: 'Miyori Studio',
+      description: 'Şampanya sarısı saç, parlayan yıldız altını gözler, obsidyen-altın ceket ve yoğun parıltı efektli Starlight Miyori.',
       rigMode: 'rigged',
-      ...miyoraColorAssets('starlight', 'face-smug.webp'),
-      rig: miyoraRig(),
+      ...miyoriColorAssets('starlight', 'face-smug.webp'),
+      rig: miyoriRig(),
       shader: {
         grade: 0,
         sparkle: 0.55,
@@ -436,19 +436,19 @@ function getBuiltinSkins() {
       builtin: true,
     },
     {
-      id: 'miyora-soft',
-      name: 'Miyora · Sade Mod (Custom)',
-      characterName: 'Miyora',
+      id: 'miyori-soft',
+      name: 'Miyori · Sade Mod (Custom)',
+      characterName: 'Miyori',
       category: 'variant',
       badge: 'VARYANT · SADE',
       commit: 'theme',
-      author: 'Miyora Studio',
-      description: 'İskelet deformasyonu olmadan yalnızca yumuşak nefes alma ve salınım efektleriyle klasik Miyora görünümü.',
+      author: 'Miyori Studio',
+      description: 'İskelet deformasyonu olmadan yalnızca yumuşak nefes alma ve salınım efektleriyle klasik Miyori görünümü.',
       rigMode: 'custom',
-      spriteUrl: appUrl('assets/miyora/sprite-front.png'),
-      previewUrl: appUrl('assets/miyora/sprite-front.png'),
-      portraitUrl: appUrl('assets/miyora/face-look.png'),
-      sprites: miyoraSprites(),
+      spriteUrl: appUrl('assets/miyori/sprite-front.png'),
+      previewUrl: appUrl('assets/miyori/sprite-front.png'),
+      portraitUrl: appUrl('assets/miyori/face-look.png'),
+      sprites: miyoriSprites(),
       faces: defaultFaces(),
       cutins: defaultCutins(),
       shader: {
@@ -468,11 +468,11 @@ function userSkinsDir(overrideDir = null) {
   if (overrideDir) return overrideDir;
   const base = (app && typeof app.getPath === 'function')
     ? app.getPath('userData')
-    : path.join(process.env.APPDATA || process.env.HOME || '.', 'miyora-desktop');
+    : path.join(process.env.APPDATA || process.env.HOME || '.', 'miyori-desktop');
   return path.join(base, 'skins');
 }
 
-const GUIDE_TEXT = `MIYORA DESKTOP — KARAKTER VE SKİN EKLEME REHBERİ
+const GUIDE_TEXT = `MIYORI DESKTOP — KARAKTER VE SKİN EKLEME REHBERİ
 ============================================================
 
 Bu klasöre kendi karakter/skin paketlerini ekleyebilirsin.

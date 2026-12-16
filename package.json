@@ -1,7 +1,7 @@
 {
-  "name": "miyora-desktop",
+  "name": "miyori-desktop",
   "version": "1.0.0",
-  "description": "Miyora Desktop — your interactive desktop companion living on your screen and assisting with your workflow.",
+  "description": "Miyori Desktop — your interactive desktop companion living on your screen and assisting with your workflow.",
   "author": "Elxan",
   "main": "src/main/main.js",
   "private": true,
@@ -27,7 +27,7 @@
     "claude-code",
     "desktop-pet",
     "electron",
-    "miyora",
+    "miyori",
     "ai-companion"
   ],
   "license": "MIT",
@@ -43,8 +43,8 @@
     "@fontsource/jetbrains-mono": "^5.3.0"
   },
   "build": {
-    "appId": "miyora.desktop",
-    "productName": "Miyora",
+    "appId": "miyori.desktop",
+    "productName": "Miyori",
     "files": [
       "src/**",
       "assets/**",
@@ -60,15 +60,15 @@
     ],
     "win": {
       "target": "nsis",
-      "icon": "assets/icons/miyora.ico"
+      "icon": "assets/icons/miyori.ico"
     },
     "nsis": {
       "oneClick": true,
       "perMachine": false,
       "runAfterFinish": true,
       "createDesktopShortcut": true,
-      "shortcutName": "Miyora",
-      "artifactName": "Miyora-Setup-${version}.${ext}"
+      "shortcutName": "Miyori",
+      "artifactName": "Miyori-Setup-${version}.${ext}"
     }
   }
 }

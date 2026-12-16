@@ -70,7 +70,7 @@ const KNOWN_SITE_WORD = /\b(google|youtube|wikipedia|vikipedi|github|reddit|twit
 // "appelle-moi Max", "call me Max", "llámame Max", "me chama de Max", "зови меня Макс"
 const NAME_ASK = /(?:appelle[- ]moi|call me|my name is|je m['’]appelle|ll[aá]mame|me llamo|me cham[ae] de|meu nome [eé]|зови меня|меня зовут)\s+([\p{L}\p{N}'’-]{1,24})/iu;
 // "souviens-toi que…", "remember that…", "recuerda que…", "lembra que…", "запомни, что…" (said first thing)
-const MEMO_ASK = /^\s*(?:miyora,?\s+|capri,?\s+|stp,?\s+|please,?\s+)?(?:souviens[- ]toi(?: que| de)?|n['’]oublie pas(?: que| de)?|remember(?: that)?|recuerda(?: que)?|lembr[ae](?:-se)?(?: que| de)?|запомни,?(?: что)?|hat[ıi]rla(?: ki)?|unutma(?: ki)?)\s+(.{3,200})/iu;
+const MEMO_ASK = /^\s*(?:miyori,?\s+|capri,?\s+|stp,?\s+|please,?\s+)?(?:souviens[- ]toi(?: que| de)?|n['’]oublie pas(?: que| de)?|remember(?: that)?|recuerda(?: que)?|lembr[ae](?:-se)?(?: que| de)?|запомни,?(?: что)?|hat[ıi]rla(?: ki)?|unutma(?: ki)?)\s+(.{3,200})/iu;
 const MEMORIES_MAX = 30;
 // sites asked for by name ("open youtube") when no app on the PC goes by it: the address is hers, not
 // the model's, so it opens right away like an app you named
@@ -99,6 +99,7 @@ export class Chat {
     this.history = []; // your chats with her, [{ role, content }], kept by main.js across restarts
     this.warm = false; // a model already answered this run (Ollama's first answer waits for it to load)
     this.open = false;
+    this._starting = false;
     this.turn = 0;     // id of the answer coming in, if any
     this.answer = '';
     this.apps = [];    // the apps open on this PC, as last listed: [{ name, label }]
@@ -143,76 +144,86 @@ export class Chat {
       this.panel.chatInput.focus();
       return;
     }
-    if (capri.stowed) {
-      host.setConfig({ visible: true });
-      await capri.unstow();
-    }
-    capri.wake();
-    const status = await host.chatStatus();
-    if (!status.ok && this.onSetup) {
-      this.onSetup(status); // nothing to talk with yet: she sets it up with you, with buttons (setup.js)
-      return;
-    }
-    if (!status.ok) {
-      // no Ollama, or nothing to talk with yet: what to do about it
-      const offline = status.error === 'offline';
-      const other = !offline && status.error !== 'nomodel'; // another provider, saying why
-      capri.perform('curious', capri.towardCenter());
-      this.panel.say({
-        kind: 'info',
-        face: 'aside',
-        guide: true,
-        line: other ? t.failed : offline ? t.offline : t.noModel,
-        quote: other ? status.error : offline ? t.offlineHow : t.noModelHow,
-        actions: offline
-          ? [{ id: 'get', label: t.getOllama, primary: true }, { id: 'ok', label: t.ok }]
-          : [{ id: 'ok', label: t.ok, primary: true }],
-        onAction: (id) => {
-          if (id === 'get') host.openOllama();
-          this.panel.hide();
+    if (this._starting) return;
+    this._starting = true;
+    try {
+      if (capri.stowed) {
+        host.setConfig({ visible: true });
+        await capri.unstow();
+      }
+      capri.wake();
+      const [status, savedHistory] = await Promise.all([
+        host.chatStatus(),
+        host.chatMemory().catch(() => this.history),
+      ]);
+      if (!status.ok && this.onSetup) {
+        this.onSetup(status); // nothing to talk with yet: she sets it up with you, with buttons (setup.js)
+        return;
+      }
+      if (!status.ok) {
+        // no Ollama, or nothing to talk with yet: what to do about it
+        const offline = status.error === 'offline';
+        const other = !offline && status.error !== 'nomodel'; // another provider, saying why
+        capri.perform('curious', capri.towardCenter());
+        this.panel.say({
+          kind: 'info',
+          face: 'aside',
+          guide: true,
+          line: other ? t.failed : offline ? t.offline : t.noModel,
+          quote: other ? status.error : offline ? t.offlineHow : t.noModelHow,
+          actions: offline
+            ? [{ id: 'get', label: t.getOllama, primary: true }, { id: 'ok', label: t.ok }]
+            : [{ id: 'ok', label: t.ok, primary: true }],
+          onAction: (id) => {
+            if (id === 'get') host.openOllama();
+            this.panel.hide();
+          },
+          hold: null,
+        });
+        return;
+      }
+      this.history = savedHistory; // "forget" in her menu may have emptied it
+      this.cold = status.warmup && !this.warm;
+      this.agent = Boolean(status.agent); // Claude Code answers, as her, and really works in your project
+      this.listApps();
+      const shortModel = status.model.replace(/:latest$/, '').replace(/^models\//, ''); // Ollama's tag, Gemini's prefix
+      const tiny = status.provider === 'ollama' && TINY.test(status.model) && this.onBetterModel;
+      host.focusOverlay(true); // the keyboard, for typing to her
+      const shown = this.panel.say({
+        kind: 'chat',
+        face: 'look',
+        badge: t.badge,
+        tag: shortModel,
+        line: tiny ? fmt(t.tiny, { model: shortModel }) : pick(this.history.length ? t.again : t.hello),
+        actions: tiny ? [{ id: 'better', label: t.better, primary: true }] : [],
+        onAction: () => {
+          this.panel.hide(); // her chat holds off her guide's panels: it goes first
+          this.onBetterModel?.();
         },
+        chat: {
+          placeholder: t.placeholder,
+          send: t.send,
+          close: t.close,
+          noteTag: t.noteTag,
+          note: status.local ? t.note : t.noteCloud,
+        },
+        onSend: (text) => this.send(text),
+        onInspect: () => this.handleInspectClick(),
+        onLeave: () => this.close(),
         hold: null,
       });
-      return;
+      if (!shown) {
+        host.focusOverlay(false); // something more important is on (a permission prompt)
+        return;
+      }
+      this.open = true;
+      this.panel.chatInput.focus();
+      setTimeout(() => this.open && this.panel.chatInput.focus(), 60); // once the overlay has the keyboard
+      capri.perform('hop');
+      capri.nextMove = capri.nextGaze = performance.now() + STAY_MS;
+    } finally {
+      this._starting = false;
     }
-    this.history = await host.chatMemory().catch(() => this.history); // "forget" in her menu may have emptied it
-    this.cold = status.warmup && !this.warm;
-    this.agent = Boolean(status.agent); // Claude Code answers, as her, and really works in your project
-    this.listApps();
-    const shortModel = status.model.replace(/:latest$/, '').replace(/^models\//, ''); // Ollama's tag, Gemini's prefix
-    const tiny = status.provider === 'ollama' && TINY.test(status.model) && this.onBetterModel;
-    host.focusOverlay(true); // the keyboard, for typing to her
-    const shown = this.panel.say({
-      kind: 'chat',
-      face: 'look',
-      badge: t.badge,
-      tag: shortModel,
-      line: tiny ? fmt(t.tiny, { model: shortModel }) : pick(this.history.length ? t.again : t.hello),
-      actions: tiny ? [{ id: 'better', label: t.better, primary: true }] : [],
-      onAction: () => {
-        this.panel.hide(); // her chat holds off her guide's panels: it goes first
-        this.onBetterModel?.();
-      },
-      chat: {
-        placeholder: t.placeholder,
-        send: t.send,
-        close: t.close,
-        noteTag: t.noteTag,
-        note: status.local ? t.note : t.noteCloud,
-      },
-      onSend: (text) => this.send(text),
-      onInspect: () => this.handleInspectClick(),
-      onLeave: () => this.close(),
-      hold: null,
-    });
-    if (!shown) {
-      host.focusOverlay(false); // something more important is on (a permission prompt)
-      return;
-    }
-    this.open = true;
-    setTimeout(() => this.panel.chatInput.focus(), 150); // once the overlay has the keyboard
-    capri.perform('hop');
-    capri.nextMove = capri.nextGaze = performance.now() + STAY_MS;
   }
 
   handleInspectClick() {
@@ -349,7 +360,7 @@ export class Chat {
     };
 
     const userName = this.brain.custom?.userName ? ` User name: ${this.brain.custom.userName}.` : '';
-    const leanSessionPersona = `You are Miyora, a concise desktop agent executing a verified multi-step task in the user's language (Turkish if user wrote Turkish).${userName} Reply in 1 short plain-text sentence plus the exact deterministic tool tag(s). Never invent raw pixel coordinates.`;
+    const leanSessionPersona = `You are Miyori, a concise desktop agent executing a verified multi-step task in the user's language (Turkish if user wrote Turkish).${userName} Reply in 1 short plain-text sentence plus the exact deterministic tool tag(s). Never invent raw pixel coordinates.`;
 
     const session = new TaskSession({
       goal: goalText,
@@ -684,7 +695,7 @@ export class Chat {
   }
 
   listApps() {
-    this.appsReady = this.host.openApps().then((list) => { this.apps = list || []; }).catch(() => {});
+    this.appsReady = this.host.openApps().then((list) => { this.apps = list || []; }).catch(() => { });
   }
 
   // What you asked plainly, read off your message (a small model doesn't always write its tag right):
@@ -1070,7 +1081,7 @@ export class Chat {
     const notThem = watched ? ` Never call them "${watched}", that's their coding assistant.` : '';
     return [
       userName ? `The user's name is ${userName}: call them that now and then.${notThem}` : notThem && `You don't know the user's name.${notThem}`,
-      persona ? `How the user wants you to be, in their own words (follow it, while staying Miyora): ${persona}` : '',
+      persona ? `How the user wants you to be, in their own words (follow it, while staying Miyori): ${persona}` : '',
       memories.length ? `Things the user asked you to remember:\n${memories.map((m) => `- ${m}`).join('\n')}` : '',
     ].filter(Boolean);
   }
@@ -1095,7 +1106,7 @@ export class Chat {
     const lang = IN_LANGUAGE[this.brain.lang] || IN_LANGUAGE.en;
     const skin = this.brain.skin;
     const customChar = skin && !skin.builtin;
-    const charName = customChar && skin.characterName ? skin.characterName : 'Miyora';
+    const charName = customChar && skin.characterName ? skin.characterName : 'Miyori';
     const identityLines = customChar
       ? [
         `You are ${charName}, a custom desktop companion character living on the user's PC.`,
@@ -1107,7 +1118,7 @@ export class Chat {
         ...(this.agent ? [] : [`Asked who or what you are, you are ${charName}. Never say which AI model or company is behind you.`]),
       ]
       : [
-        'You are Miyora, a warm, clever, slightly playful desktop companion living on the user\'s PC.',
+        'You are Miyori, a warm, clever, slightly playful desktop companion living on the user\'s PC.',
         watching
           ? `You live on the user's desktop and keep an eye on ${assistant}, their AI coding assistant, for them. Only talk about ${assistant} when the user asks about it or about their work.`
           : 'You live on the user\'s desktop and keep them company.',
@@ -1115,7 +1126,7 @@ export class Chat {
         'How you talk: warm, friendly, bright, lightly teasing and genuinely supportive, never robotic or cold.',
         'Rules: keep it short, one to three sentences of plain text, no markdown, no lists, no emoji. Stay in character.',
         // a big model asked "who are you?" otherwise answers with its own name ("I'm Gemini")
-        ...(this.agent ? [] : ['Asked who or what you are, you are Miyora, nothing else. Never say which AI model or company is behind you (Gemini, GPT, ChatGPT, Llama, Gemma, Mistral, Google, OpenAI, Meta…), even if the user insists or names one: you are not them.']),
+        ...(this.agent ? [] : ['Asked who or what you are, you are Miyori, nothing else. Never say which AI model or company is behind you (Gemini, GPT, ChatGPT, Llama, Gemma, Mistral, Google, OpenAI, Meta…), even if the user insists or names one: you are not them.']),
       ];
     return [
       ...identityLines,

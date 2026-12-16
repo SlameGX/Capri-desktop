@@ -1,7 +1,7 @@
 'use strict';
 
-// Miyora Telegram Bot Service
-// Allows controlling Miyora and chatting with her from your phone via Telegram.
+// Miyori Telegram Bot Service
+// Allows controlling Miyori and chatting with her from your phone via Telegram.
 // Strictly private: NEVER responds to unauthorized users. Only responds to the paired/configured user ID.
 
 const fs = require('node:fs');
@@ -38,12 +38,12 @@ function buildCapriPersona(cfg) {
     : '';
 
   return [
-    'You are Miyora, a warm, clever, slightly playful desktop companion living on the user\'s PC.',
+    'You are Miyori, a warm, clever, slightly playful desktop companion living on the user\'s PC.',
     'You live on the user\'s PC desktop and keep them company while assisting with coding and desktop tasks. The user is now chatting with you from their phone via a private Telegram bot link.',
     'How you talk: warm, expressive, bright, lightly teasing and genuinely helpful, never robotic or cold.',
     'Language: If the user talks to you in Turkish, answer in natural Turkish. If in English, answer in English. Match whatever language the user speaks.',
-    'Rules: Keep it natural and engaging (1 to 3 paragraphs). Avoid robotic meta-talk. Stay in character as Miyora.',
-    'You have direct access to the user\'s PC via Telegram commands: you can check system status (/status), take a desktop screenshot (/screenshot), inspect what is on the screen (/inspect), lock the PC (/lock), control media (/media), show messages on screen (/say), manage open apps and windows (/apps, /open, /close, /min, /max, /resize), code with Antigravity (/code), and restart Miyora terminal session (/restart).',
+    'Rules: Keep it natural and engaging (1 to 3 paragraphs). Avoid robotic meta-talk. Stay in character as Miyori.',
+    'You have direct access to the user\'s PC via Telegram commands: you can check system status (/status), take a desktop screenshot (/screenshot), inspect what is on the screen (/inspect), lock the PC (/lock), control media (/media), show messages on screen (/say), manage open apps and windows (/apps, /open, /close, /min, /max, /resize), code with Antigravity (/code), and restart Miyori terminal session (/restart).',
     userName,
     customPersona,
     memories,
@@ -128,7 +128,7 @@ async function sendLongMessage(token, chatId, text, options = {}) {
 async function sendPhoto(token, chatId, imageBuffer, caption = '') {
   const formData = new FormData();
   formData.append('chat_id', String(chatId));
-  formData.append('photo', new Blob([imageBuffer], { type: 'image/jpeg' }), 'miyora_desktop.jpg');
+  formData.append('photo', new Blob([imageBuffer], { type: 'image/jpeg' }), 'miyori_desktop.jpg');
   if (caption) {
     formData.append('caption', caption.slice(0, 1024));
   }
@@ -145,7 +145,7 @@ async function sendChatAction(token, chatId, action = 'typing') {
 
 function captureScreenshot() {
   return new Promise((resolve, reject) => {
-    const tempFile = path.join(os.tmpdir(), `miyora-screen-${Date.now()}.jpg`);
+    const tempFile = path.join(os.tmpdir(), `miyori-screen-${Date.now()}.jpg`);
     const ps = `
       $user32 = Add-Type -MemberDefinition '[DllImport("user32.dll")] public static extern bool SetProcessDPIAware();' -Name 'User32' -Namespace 'Win32' -PassThru
       $null = $user32::SetProcessDPIAware()
@@ -242,7 +242,7 @@ async function handleNaturalLanguageAction(text, token, chatId, cfg) {
     await safeSendMessage(
       token,
       chatId,
-      '🔄 *Miyora Yeniden Başlatılıyor...*\n\n1️⃣ Mevcut oturum sonlandırılıyor...\n2️⃣ Detached launcher devreye girdi...\n3️⃣ `npm run dev` başlatılıyor!\n\n_Birkaç saniye içinde geri döneceğim ✨_',
+      '🔄 *Miyori Yeniden Başlatılıyor...*\n\n1️⃣ Mevcut oturum sonlandırılıyor...\n2️⃣ Detached launcher devreye girdi...\n3️⃣ `npm run dev` başlatılıyor!\n\n_Birkaç saniye içinde geri döneceğim ✨_',
     );
     triggerRestart({ projectDir, token, chatId });
     return true;
@@ -377,7 +377,7 @@ async function handleMessage(msg) {
 
     if (cmd === '/start' || cmd === '/help') {
       const helpText = [
-        '👋 *Selam!* Ben *Miyora* ✨',
+        '👋 *Selam!* Ben *Miyori* ✨',
         'Masaüstünde seninle yaşayan yapay zeka arkadaşınım. Şimdi telefonundan hem benimle sohbet edebilir hem de *Antigravity* ve *Terminalini* doğrudan yönetebilirsin!',
         '',
         '🚀 *Antigravity & Kodlama:*',
@@ -405,7 +405,7 @@ async function handleMessage(msg) {
         '🤖 `/claude` - Asistan ayarlarını ve izin modunu gösterir',
         '🔒 `/lock` - Bilgisayarı kilitler (Win+L)',
         '🎵 `/media <pause|play|next|prev|volup|voldown>` - Medya kontrolleri',
-        '🗣️ `/say <mesaj>` - Miyora\'nın masaüstünde konuşmasını sağlar',
+        '🗣️ `/say <mesaj>` - Miyori\'nın masaüstünde konuşmasını sağlar',
         '🎭 `/skins` / `/skin <no|id>` - Tüm skinleri (önceki skinler dahil) listeler ve karakteri değiştirir',
         '🖥️ `/status` - Bilgisayar durumu, CPU/RAM bilgisi',
         '🧹 `/clear` - Sohbet geçmişimizi temizler',
@@ -536,7 +536,7 @@ async function handleMessage(msg) {
           }
           lines.push('');
         }
-        lines.push('💡 *Değiştirmek için:* `/skin <numara veya id>` (örn: `/skin 2` veya `/skin miyora-starlight`)');
+        lines.push('💡 *Değiştirmek için:* `/skin <numara veya id>` (örn: `/skin 2` veya `/skin miyori-starlight`)');
         lines.push('🖥️ *Masaüstü Yöneticisi için:* `/skin studio`');
         await sendLongMessage(token, chatId, lines.join('\n'));
         return;
@@ -582,7 +582,7 @@ async function handleMessage(msg) {
         token,
         chatId,
         [
-          '🔄 *Miyora Yeniden Başlatılıyor...*',
+          '🔄 *Miyori Yeniden Başlatılıyor...*',
           '',
           '📋 *Sıralama Önceden Belirlendi (Detached Launcher):*',
           '1️⃣ Mevcut terminal oturumu sonlandırılıyor...',
@@ -1113,7 +1113,7 @@ async function handleMessage(msg) {
     if (wantsInspect && screenObservation?.summary) {
       messages.splice(messages.length - 1, 0, {
         role: 'system',
-        content: `[Observation Facts from Windows Screen]:\n${screenObservation.summary}\n(Instruction: Answer based on the visible items or apps listed above. Stay in character as Miyora.)`,
+        content: `[Observation Facts from Windows Screen]:\n${screenObservation.summary}\n(Instruction: Answer based on the visible items or apps listed above. Stay in character as Miyori.)`,
       });
     }
 
@@ -1131,7 +1131,7 @@ async function handleMessage(msg) {
       );
     } else if (chatContext.llm) {
       const model = cfg.chatModel || chatContext.pickModel?.(cfg);
-      if (!model) throw new Error('Bir model seçilmedi veya bulunamadı. Lütfen Miyora menüsünden bir model seçin.');
+      if (!model) throw new Error('Bir model seçilmedi veya bulunamadı. Lütfen Miyori menüsünden bir model seçin.');
       answer = await chatContext.llm.chat(
         cfg.provider,
         chatContext.llmConfig(cfg),

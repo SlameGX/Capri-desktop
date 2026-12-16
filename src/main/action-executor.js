@@ -318,13 +318,15 @@ class ActionExecutor {
         if (!coords.physical) {
           throw new Error('missing_target_coordinates');
         }
+        // Always move the real OS mouse cursor and dispatch physical SendInput click for on-screen targets
+        // so hover menus/dropdowns, JS mouse handlers, and visual cursor tracking work reliably in browsers.
         nativeResult = await this.observer.sendAction('act_click', {
           rawId: element?.rawId || '',
           x: coords.physical.x,
           y: coords.physical.y,
           button: action.button || 'left',
           double: Boolean(action.double),
-          preferNative: true,
+          preferNative: false,
           hwnd: targetHwnd,
         });
       } else if (action.type === 'type_text') {

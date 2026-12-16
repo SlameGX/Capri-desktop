@@ -137,6 +137,10 @@ namespace Capri.Observer
         public static extern bool GetCursorPos(out POINT lpPoint);
 
         [DllImport("user32.dll")]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        public static extern bool SetCursorPos(int X, int Y);
+
+        [DllImport("user32.dll")]
         public static extern short GetAsyncKeyState(int vKey);
 
         [DllImport("user32.dll")]
@@ -1166,12 +1170,52 @@ namespace Capri.Observer
             inp[0].u.mi.dy = ay;
             inp[0].u.mi.dwFlags = MOUSEEVENTF_MOVE | MOUSEEVENTF_ABSOLUTE | MOUSEEVENTF_VIRTUALDESK;
             SendInput(1, inp, Marshal.SizeOf(typeof(INPUT)));
+
+            // Guarantee cursor arrival on all DPI / multi-monitor setups
+            POINT cur;
+            if (GetCursorPos(out cur))
+            {
+                if (Math.Abs(cur.X - physX) > 4 || Math.Abs(cur.Y - physY) > 4)
+                {
+                    SetCursorPos(physX, physY);
+                }
+            }
+        }
+
+        private static void MovePointerSmooth(int targetX, int targetY)
+        {
+            POINT start;
+            if (GetCursorPos(out start))
+            {
+                double dx = targetX - start.X;
+                double dy = targetY - start.Y;
+                double dist = Math.Sqrt(dx * dx + dy * dy);
+                if (dist > 24.0)
+                {
+                    int steps = Math.Max(4, Math.Min(8, (int)Math.Round(dist / 140.0) + 3));
+                    for (int i = 1; i < steps; i++)
+                    {
+                        if (IsEscapeDown()) return;
+                        double t = (double)i / (double)steps;
+                        double ease = 1.0 - (1.0 - t) * (1.0 - t);
+                        int ix = (int)Math.Round(start.X + dx * ease);
+                        int iy = (int)Math.Round(start.Y + dy * ease);
+                        MovePointerAbsolute(ix, iy);
+                        Thread.Sleep(12);
+                    }
+                }
+            }
+            if (!IsEscapeDown())
+            {
+                MovePointerAbsolute(targetX, targetY);
+            }
         }
 
         private static void SendMouseClickAt(int physX, int physY, string button, bool doubleClick)
         {
-            MovePointerAbsolute(physX, physY);
-            Thread.Sleep(25);
+            MovePointerSmooth(physX, physY);
+            if (IsEscapeDown()) return;
+            Thread.Sleep(55);
 
             uint downFlag = MOUSEEVENTF_LEFTDOWN;
             uint upFlag = MOUSEEVENTF_LEFTUP;
@@ -1182,12 +1226,18 @@ namespace Capri.Observer
             for (int c = 0; c < clicks; c++)
             {
                 if (IsEscapeDown()) return;
-                INPUT[] inp = new INPUT[2];
-                inp[0].type = INPUT_MOUSE;
-                inp[0].u.mi.dwFlags = downFlag;
-                inp[1].type = INPUT_MOUSE;
-                inp[1].u.mi.dwFlags = upFlag;
-                SendInput(2, inp, Marshal.SizeOf(typeof(INPUT)));
+                INPUT[] downInp = new INPUT[1];
+                downInp[0].type = INPUT_MOUSE;
+                downInp[0].u.mi.dwFlags = downFlag;
+                SendInput(1, downInp, Marshal.SizeOf(typeof(INPUT)));
+
+                Thread.Sleep(25);
+
+                INPUT[] upInp = new INPUT[1];
+                upInp[0].type = INPUT_MOUSE;
+                upInp[0].u.mi.dwFlags = upFlag;
+                SendInput(1, upInp, Marshal.SizeOf(typeof(INPUT)));
+
                 if (c + 1 < clicks) Thread.Sleep(55);
             }
         }
@@ -1287,7 +1337,7 @@ namespace Capri.Observer
             int y = ExtractInt(json, "y", int.MinValue);
             string button = ExtractString(json, "button", "left").ToLowerInvariant();
             bool dbl = ExtractBool(json, "double", false);
-            bool preferNative = ExtractBool(json, "preferNative", true);
+            bool preferNative = ExtractBool(json, "preferNative", false);
             long targetHwnd = ExtractLong(json, "hwnd", 0);
 
             AutomationElement cachedEl = null;
@@ -1302,24 +1352,56 @@ namespace Capri.Observer
                         SendResponse(reqId, false, "{\"error\":\"blocked_password_field\"}");
                         return;
                     }
-                    // Refresh live center coordinates from element if alive
+                    // Refresh live center coordinates from element if alive and finite within virtual screen
                     System.Windows.Rect br = cachedEl.Current.BoundingRectangle;
-                    if (!br.IsEmpty && br.Width > 0 && br.Height > 0)
+                    if (!br.IsEmpty && !double.IsNaN(br.X) && !double.IsNaN(br.Y) &&
+                        !double.IsInfinity(br.X) && !double.IsInfinity(br.Y) &&
+                        !double.IsNaN(br.Width) && !double.IsNaN(br.Height) &&
+                        br.Width >= 2 && br.Height >= 2)
                     {
-                        x = (int)Math.Round(br.X + br.Width * 0.5);
-                        y = (int)Math.Round(br.Y + br.Height * 0.5);
+                        int rx = (int)Math.Round(br.X + br.Width * 0.5);
+                        int ry = (int)Math.Round(br.Y + br.Height * 0.5);
+                        int vx = GetSystemMetrics(SM_XVIRTUALSCREEN);
+                        int vy = GetSystemMetrics(SM_YVIRTUALSCREEN);
+                        int vw = GetSystemMetrics(SM_CXVIRTUALSCREEN);
+                        int vh = GetSystemMetrics(SM_CYVIRTUALSCREEN);
+                        if (vw <= 1) vw = 1920;
+                        if (vh <= 1) vh = 1080;
+                        if (rx >= vx && rx < vx + vw && ry >= vy && ry < vy + vh)
+                        {
+                            x = rx;
+                            y = ry;
+                        }
                     }
                 }
                 catch { cachedEl = null; }
             }
 
-            // 1. Native UIA priority for simple left-click when supported
-            if (preferNative && cachedEl != null && button == "left" && !dbl)
+            if (targetHwnd != 0 && IsWindow(new IntPtr(targetHwnd)))
+            {
+                try { ForceFocusWindow(new IntPtr(targetHwnd)); } catch { }
+            }
+
+            bool hasCoords = (x != int.MinValue && y != int.MinValue);
+
+            // Native UIA pattern execution only when explicitly preferred or when no physical coordinates exist.
+            // Even when preferNative is requested, move the pointer to (x, y) first so hover states & visual cursor stay synced.
+            if ((preferNative || !hasCoords) && cachedEl != null && button == "left" && !dbl)
             {
                 try
                 {
                     if (!cachedEl.Current.IsOffscreen && cachedEl.Current.IsEnabled)
                     {
+                        if (hasCoords)
+                        {
+                            MovePointerSmooth(x, y);
+                            if (IsEscapeDown())
+                            {
+                                SendResponse(reqId, false, "{\"error\":\"aborted_by_escape\",\"aborted\":true}");
+                                return;
+                            }
+                            Thread.Sleep(40);
+                        }
                         object pat;
                         if (cachedEl.TryGetCurrentPattern(InvokePattern.Pattern, out pat))
                         {
@@ -1352,15 +1434,10 @@ namespace Capri.Observer
                 catch { /* Fall through to coordinate SendInput */ }
             }
 
-            if (x == int.MinValue || y == int.MinValue)
+            if (!hasCoords)
             {
                 SendResponse(reqId, false, "{\"error\":\"missing_target_coordinates\"}");
                 return;
-            }
-
-            if (targetHwnd != 0 && IsWindow(new IntPtr(targetHwnd)))
-            {
-                try { ForceFocusWindow(new IntPtr(targetHwnd)); } catch { }
             }
 
             SendMouseClickAt(x, y, button, dbl);
@@ -1566,8 +1643,8 @@ namespace Capri.Observer
 
             if (x != int.MinValue && y != int.MinValue)
             {
-                MovePointerAbsolute(x, y);
-                Thread.Sleep(20);
+                MovePointerSmooth(x, y);
+                Thread.Sleep(25);
             }
 
             uint flag = (direction == "left" || direction == "right") ? MOUSEEVENTF_HWHEEL : MOUSEEVENTF_WHEEL;
