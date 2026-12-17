@@ -25,6 +25,7 @@ function buildPosePrompt(angle = 'front') {
     'Return ONLY valid JSON with this exact schema (numbers between 0.02 and 0.98):',
     '{',
     '  "face": { "x": 0.50, "y": 0.22 },',
+    '  "mouth": { "x": 0.50, "y": 0.26 },',
     '  "neck": { "x": 0.50, "y": 0.31 },',
     '  "shoulderL": { "x": 0.37, "y": 0.37 },',
     '  "elbowL": { "x": 0.28, "y": 0.45 },',

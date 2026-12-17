@@ -132,6 +132,13 @@ export function detectRigFromRgba(rgba, width, height, angle = 'front') {
   const neckX = smoothCenter(bestNeckY, 3);
   const faceY = minY + (bestNeckY - minY) * 0.58;
   const faceX = smoothCenter(Math.round(faceY), 3);
+  const mouthY = clamp(faceY + (bestNeckY - faceY) * 0.44, faceY + 2, bestNeckY - 1);
+  const mouthRow = rows[clamp(Math.round(mouthY), minY, maxY)];
+  const mouthX = angle === 'left'
+    ? (mouthRow ? mouthRow.left + (mouthRow.right - mouthRow.left) * 0.26 : faceX)
+    : angle === 'right'
+      ? (mouthRow ? mouthRow.left + (mouthRow.right - mouthRow.left) * 0.74 : faceX)
+      : faceX;
 
   // 2. Hip & Leg separation detection
   const minLegLen = Math.max(2, bodyW * 0.045);
@@ -426,6 +433,8 @@ export function detectRigFromRgba(rgba, width, height, angle = 'front') {
     profile: angle === 'front' ? 'front' : 'side',
     tPose: isTPose,
     face: { x: faceX / width, y: faceY / height },
+    mouthEnabled: false,
+    mouth: { x: mouthX / width, y: mouthY / height },
     neck: { x: neckX / width, y: bestNeckY / height },
     shoulderL: { x: shoulderLX / width, y: shoulderY / height },
     elbowL: { x: elbowL.x / width, y: elbowL.y / height },

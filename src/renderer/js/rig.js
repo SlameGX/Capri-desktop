@@ -3,6 +3,9 @@
 
 export const RIG_ANGLES = ['front', 'left', 'right'];
 
+export const DEFAULT_MOUTH_COLOR = '#521826';
+export const MOUTH_JOINT_DEF = { key: 'mouth', label: 'Ağız', color: '#ff6b9d', type: 'point', optional: true };
+
 export const JOINT_DEFS = [
   { key: 'face', label: 'Kafa / Yüz', color: '#36ff7a', type: 'point' },
   { key: 'neck', label: 'Boyun', color: '#00e5ff', type: 'point' },
@@ -20,18 +23,42 @@ export const JOINT_DEFS = [
   { key: 'ankleR', label: 'Sağ Ayak Bileği', sideLabel: 'Ayak Bileği', color: '#fdba74', type: 'point', side: 'right' },
 ];
 
-export function jointsForAngle(angle = 'front') {
+export function jointsForAngle(angle = 'front', { includeMouth = false } = {}) {
+  let defs;
   if (angle === 'left') {
-    return JOINT_DEFS
+    defs = JOINT_DEFS
       .filter((d) => !d.side || d.side === 'left')
       .map((d) => ({ ...d, label: d.sideLabel || d.label }));
-  }
-  if (angle === 'right') {
-    return JOINT_DEFS
+  } else if (angle === 'right') {
+    defs = JOINT_DEFS
       .filter((d) => !d.side || d.side === 'right')
       .map((d) => ({ ...d, label: d.sideLabel || d.label }));
+  } else {
+    defs = [...JOINT_DEFS];
   }
-  return JOINT_DEFS;
+  if (includeMouth) {
+    const faceIdx = defs.findIndex((d) => d.key === 'face');
+    defs.splice(faceIdx >= 0 ? faceIdx + 1 : 0, 0, { ...MOUTH_JOINT_DEF });
+  }
+  return defs;
+}
+
+export function normalizeMouthColor(raw, fallback = DEFAULT_MOUTH_COLOR) {
+  if (typeof raw === 'string' && /^#?[0-9a-f]{6}$/i.test(raw.trim())) {
+    const clean = raw.trim().replace('#', '').toLowerCase();
+    return `#${clean}`;
+  }
+  return fallback;
+}
+
+export function defaultMouthFor(angle = 'front', face = null, neck = null) {
+  const f = face || (angle === 'left' ? { x: 0.45, y: 0.23 } : angle === 'right' ? { x: 0.55, y: 0.23 } : { x: 0.50, y: 0.23 });
+  const n = neck || (angle === 'left' ? { x: 0.48, y: 0.32 } : angle === 'right' ? { x: 0.52, y: 0.32 } : { x: 0.50, y: 0.32 });
+  const xOff = angle === 'left' ? -0.028 : angle === 'right' ? 0.028 : 0;
+  return {
+    x: clamp01(f.x + xOff, f.x),
+    y: clamp01(f.y + Math.max(0.024, (n.y - f.y) * 0.42), 0.265),
+  };
 }
 
 function clamp01(v, fallback) {
@@ -77,6 +104,11 @@ export function defaultAngleRig(angle = 'front') {
       ankleL: { x: 0.44, y: 0.90 },
       kneeR: { x: 0.56, y: 0.74 },
       ankleR: { x: 0.56, y: 0.90 },
+      mouthEnabled: false,
+      mouth: { x: 0.422, y: 0.268 },
+      mouthWidth: 0.050,
+      mouthHeight: 0.032,
+      mouthColor: DEFAULT_MOUTH_COLOR,
     };
   }
   if (angle === 'right') {
@@ -101,6 +133,11 @@ export function defaultAngleRig(angle = 'front') {
       ankleL: { x: 0.44, y: 0.90 },
       kneeR: { x: 0.56, y: 0.74 },
       ankleR: { x: 0.56, y: 0.90 },
+      mouthEnabled: false,
+      mouth: { x: 0.578, y: 0.268 },
+      mouthWidth: 0.050,
+      mouthHeight: 0.032,
+      mouthColor: DEFAULT_MOUTH_COLOR,
     };
   }
   return {
@@ -124,6 +161,11 @@ export function defaultAngleRig(angle = 'front') {
     ankleL: { x: 0.43, y: 0.90 },
     kneeR: { x: 0.57, y: 0.74 },
     ankleR: { x: 0.57, y: 0.90 },
+    mouthEnabled: false,
+    mouth: { x: 0.50, y: 0.268 },
+    mouthWidth: 0.070,
+    mouthHeight: 0.032,
+    mouthColor: DEFAULT_MOUTH_COLOR,
   };
 }
 
@@ -139,6 +181,9 @@ export function normalizeAngleRig(raw, angle = 'front') {
   const fb = defaultAngleRig(angle);
   if (!raw || typeof raw !== 'object') return fb;
   const profile = raw.profile === 'side' || raw.profile === 'front' ? raw.profile : fb.profile;
+  const face = normPt(raw.face, fb.face);
+  const neck = normPt(raw.neck, fb.neck);
+  const fbMouth = defaultMouthFor(angle, face, neck);
   const shoulderL = normPt(raw.shoulderL, fb.shoulderL);
   const handL = normPt(raw.handL, fb.handL);
   const shoulderR = normPt(raw.shoulderR, fb.shoulderR);
@@ -152,8 +197,13 @@ export function normalizeAngleRig(raw, angle = 'front') {
   const handRadius = clampRange(raw.handRadius, 0.015, 0.28, hasLegacyArmR ? armRadius : fb.handRadius);
   return {
     profile,
-    face: normPt(raw.face, fb.face),
-    neck: normPt(raw.neck, fb.neck),
+    face,
+    neck,
+    mouthEnabled: Boolean(raw.mouthEnabled),
+    mouth: normPt(raw.mouth, fbMouth),
+    mouthWidth: clampRange(raw.mouthWidth, 0.015, 0.22, fb.mouthWidth),
+    mouthHeight: clampRange(raw.mouthHeight, 0.008, 0.14, fb.mouthHeight),
+    mouthColor: normalizeMouthColor(raw.mouthColor, fb.mouthColor),
     shoulderL,
     elbowL: normPt(raw.elbowL, midPt(shoulderL, handL)),
     handL,
@@ -192,6 +242,11 @@ export function mirrorAngleRig(rig, targetAngle = 'right') {
     tPose: Boolean(base.tPose),
     face: mx(base.face),
     neck: mx(base.neck),
+    mouthEnabled: Boolean(base.mouthEnabled),
+    mouth: mx(base.mouth),
+    mouthWidth: base.mouthWidth,
+    mouthHeight: base.mouthHeight,
+    mouthColor: base.mouthColor,
     shoulderL: mx(base.shoulderR),
     elbowL: mx(base.elbowR),
     handL: mx(base.handR),

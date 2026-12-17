@@ -270,8 +270,16 @@ async function boot() {
     const lines = when === 'end' ? brain.t.uplink : brain.t.gaze;
     if (!panel.visible && Math.random() < (when === 'end' ? 0.6 : 0.4)) panel.say({ kind: 'info', line: pick(lines), hold: 3800 });
   };
-  panel.onChar = (kind) => voice.play('blip', { mood: kind });
-  panel.onTalk = (talking) => talking && capri.perform('talk');
+  const mouthStrengthForChar = (ch) => (/[aeıioöuüAEIİOÖUÜ]/.test(String(ch || '')) ? 0.95 : 0.58);
+  panel.onChar = (kind, ch) => {
+    voice.play('blip', { mood: kind });
+    capri.pulseMouth?.(mouthStrengthForChar(ch));
+  };
+  panel.onStreamChar = (ch) => capri.pulseMouth?.(mouthStrengthForChar(ch));
+  panel.onTalk = (talking) => {
+    capri.setTalking?.(talking);
+    if (talking) capri.perform('talk');
+  };
   capri.onMenu = () => host.openMenu();
 
   // Her guide (guide.js): her welcome on first launch, and "How does it work?" in her menu,

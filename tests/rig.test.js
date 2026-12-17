@@ -269,3 +269,119 @@ test('sprite: computeBoundsFromRgba finds opaque character height & spine center
   // Median row midpoint stays on torso spine (~0.55), not pulled left by the horizontal arm
   assert.ok(b.spineX > 0.50 && b.spineX < 0.60, `expected spineX ~0.55, got ${b.spineX}`);
 });
+
+test('rig: optional mouth rigging defaults off, normalizes bounds/color, includes optional joint, and mirrors cleanly', async () => {
+  const { defaultAngleRig, jointsForAngle, mirrorAngleRig, normalizeAngleRig } = await import('../src/renderer/js/rig.js');
+
+  const defFront = defaultAngleRig('front');
+  assert.equal(defFront.mouthEnabled, false);
+  assert.ok(defFront.mouth.y > defFront.face.y && defFront.mouth.y < defFront.neck.y);
+
+  // jointsForAngle stays backwards-compatible by default, and includes mouth only when opted in
+  assert.equal(jointsForAngle('front').some((d) => d.key === 'mouth'), false);
+  const frontWithMouth = jointsForAngle('front', { includeMouth: true }).map((d) => d.key);
+  assert.equal(frontWithMouth.length, 15);
+  assert.equal(frontWithMouth[1], 'mouth');
+  const leftWithMouth = jointsForAngle('left', { includeMouth: true }).map((d) => d.key);
+  assert.equal(leftWithMouth.length, 9);
+  assert.equal(leftWithMouth[1], 'mouth');
+
+  // Normalization clamps mouth dimensions & validates hex color
+  const norm = normalizeAngleRig({
+    mouthEnabled: true,
+    mouth: { x: 0.44, y: 0.27 },
+    mouthWidth: 0.99,
+    mouthHeight: 0.001,
+    mouthColor: '17384D',
+  }, 'left');
+  assert.equal(norm.mouthEnabled, true);
+  assert.equal(norm.mouth.x, 0.44);
+  assert.equal(norm.mouth.y, 0.27);
+  assert.equal(norm.mouthWidth, 0.22);
+  assert.equal(norm.mouthHeight, 0.008);
+  assert.equal(norm.mouthColor, '#17384d');
+
+  // Invalid color falls back to default berry shade
+  const badCol = normalizeAngleRig({ mouthEnabled: true, mouthColor: 'not-a-color' }, 'front');
+  assert.equal(badCol.mouthColor, '#521826');
+
+  // Mirroring left -> right flips mouth.x and preserves mouthEnabled/size/color
+  const mirrored = mirrorAngleRig(norm, 'right');
+  assert.equal(mirrored.mouthEnabled, true);
+  assert.ok(Math.abs(mirrored.mouth.x - 0.56) < 1e-6);
+  assert.equal(mirrored.mouth.y, 0.27);
+  assert.equal(mirrored.mouthWidth, 0.22);
+  assert.equal(mirrored.mouthHeight, 0.008);
+  assert.equal(mirrored.mouthColor, '#17384d');
+});
+
+test('skins & autorig & acting: optional mouth rig persists in custom/rigged modes and talk act drives mouth', async () => {
+  const { detectRigFromRgba } = await import('../src/renderer/js/autorig.js');
+  const { ACTS, NEUTRAL } = await import('../src/renderer/js/acting.js');
+
+  assert.equal(NEUTRAL.mouth, 0);
+  assert.ok(ACTS.talk.keys.some(([, pose]) => (pose.mouth || 0) > 0.5), 'talk act should drive mouth openness');
+
+  // Auto-rig keeps mouthEnabled false by default while providing a mouth anchor between face & neck
+  const w = 120;
+  const h = 210;
+  const rgba = new Uint8Array(w * h * 4);
+  drawRect(rgba, w, h, 44, 15, 76, 55);
+  drawRect(rgba, w, h, 55, 56, 65, 66);
+  drawRect(rgba, w, h, 42, 67, 78, 195);
+  const autoRig = detectRigFromRgba(rgba, w, h, 'front');
+  assert.equal(autoRig.mouthEnabled, false);
+  assert.ok(autoRig.mouth.y > autoRig.face.y && autoRig.mouth.y < autoRig.neck.y);
+
+  // AI pose parser accepts optional mouth coordinate without forcing mouthEnabled on
+  const aiRig = poseAi.parsePoseJson('{"face":{"x":0.5,"y":0.21},"mouth":{"x":0.51,"y":0.25},"neck":{"x":0.5,"y":0.31}}', 'front');
+  assert.equal(aiRig.mouthEnabled, false);
+  assert.equal(aiRig.mouth.x, 0.51);
+  assert.equal(aiRig.mouth.y, 0.25);
+
+  // Persists optional mouth rig even in custom (Esnek Salınım) mode
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'capri-mouth-test-'));
+  const srcDir = fs.mkdtempSync(path.join(os.tmpdir(), 'capri-mouth-src-'));
+  try {
+    const dummyPng = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13]);
+    const spriteSrc = path.join(srcDir, 'char.png');
+    fs.writeFileSync(spriteSrc, dummyPng);
+
+    const created = skins.importCustomSkin({
+      name: 'Mouth Custom Hero',
+      rigMode: 'custom',
+      spritePath: spriteSrc,
+      rig: {
+        front: {
+          mouthEnabled: true,
+          mouth: { x: 0.52, y: 0.26 },
+          mouthWidth: 0.085,
+          mouthHeight: 0.04,
+          mouthColor: '#7a243b',
+        },
+      },
+    }, { userDir: dir });
+
+    assert.equal(created.rigMode, 'custom');
+    assert.equal(created.rig?.front?.mouthEnabled, true);
+    assert.equal(created.rig.front.mouth.x, 0.52);
+    assert.equal(created.rig.front.mouth.y, 0.26);
+    assert.equal(created.rig.front.mouthWidth, 0.085);
+    assert.equal(created.rig.front.mouthHeight, 0.04);
+    assert.equal(created.rig.front.mouthColor, '#7a243b');
+
+    // Updating to disable mouth rig cleanly turns it off
+    const updated = skins.updateCustomSkin(created.id, {
+      rig: {
+        front: {
+          ...created.rig.front,
+          mouthEnabled: false,
+        },
+      },
+    }, { userDir: dir });
+    assert.equal(updated.rig?.front?.mouthEnabled, false);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+    fs.rmSync(srcDir, { recursive: true, force: true });
+  }
+});

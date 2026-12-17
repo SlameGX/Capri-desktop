@@ -103,6 +103,7 @@
                 <button class="rig-test-btn" data-anim="sit" type="button">Otur</button>
                 <button class="rig-test-btn" data-anim="curious" type="button">Kafa Eğ</button>
                 <button class="rig-test-btn" data-anim="hop" type="button">Zıpla</button>
+                <button class="rig-test-btn" data-anim="talk" type="button">Konuş</button>
               </div>
             </div>
 
@@ -353,6 +354,52 @@
                       </div>
                     </div>
                   </details>
+                </div>
+
+                <!-- Optional Mouth Rigging (works in both Esnek Salınım & İskelet Rig) -->
+                <div id="mouth-rig-card" class="mouth-rig-card">
+                  <div class="mouth-rig-card__head">
+                    <div class="mouth-rig-card__title">
+                      <strong>Ağız Rigi</strong>
+                      <span class="badge">Opsiyonel</span>
+                      <span id="mouth-rig-angle-badge" class="badge badge--angle">Ön</span>
+                    </div>
+                    <label class="toggle-switch" title="Bu açı için opsiyonel ağız animasyonunu aç/kapat">
+                      <input id="f-mouth-enabled" type="checkbox">
+                      <span class="toggle-switch__track"></span>
+                    </label>
+                  </div>
+                  <p id="mouth-rig-hint" class="mouth-rig-card__hint">
+                    Kapalı. İstersen açıp ağız pinini yerleştirerek konuşma animasyonu ekleyebilirsin.
+                  </p>
+                  <div id="mouth-rig-controls" class="mouth-rig-controls" hidden>
+                    <div class="mouth-rig-sliders">
+                      <label class="slider">
+                        <span class="slider__head"><span>Ağız Genişliği</span><b id="v-mouth-width">0.070</b></span>
+                        <input id="f-mouth-width" type="range" min="0.015" max="0.22" step="0.005" value="0.070">
+                      </label>
+                      <label class="slider">
+                        <span class="slider__head"><span>Ağız Yüksekliği</span><b id="v-mouth-height">0.032</b></span>
+                        <input id="f-mouth-height" type="range" min="0.008" max="0.14" step="0.004" value="0.032">
+                      </label>
+                    </div>
+                    <div class="mouth-color-row">
+                      <span class="field__label">Ağız İçi Rengi</span>
+                      <div class="mouth-swatches">
+                        <button class="swatch swatch--sm" type="button" data-mouth-color="#521826" style="--sw:#521826" title="Doğal Bordo"></button>
+                        <button class="swatch swatch--sm" type="button" data-mouth-color="#2a1219" style="--sw:#2a1219" title="Koyu Gölge"></button>
+                        <button class="swatch swatch--sm" type="button" data-mouth-color="#7a243b" style="--sw:#7a243b" title="Canlı Gül"></button>
+                        <button class="swatch swatch--sm" type="button" data-mouth-color="#17384d" style="--sw:#17384d" title="Siber Mavi"></button>
+                        <label class="swatch-custom swatch-custom--sm" title="Özel ağız içi rengi seç">
+                          <input id="f-mouth-color" type="color" value="#521826">
+                        </label>
+                      </div>
+                    </div>
+                    <div class="mouth-rig-actions">
+                      <button id="btn-mouth-test" class="btn btn--small" type="button">Konuşmayı Test Et</button>
+                      <button id="btn-mouth-center" class="btn btn--ghost btn--small" type="button" title="Ağız pinini yüzün altına hizala">Yüze Hizala</button>
+                    </div>
+                  </div>
                 </div>
 
                 <!-- Legacy modes tucked quietly away -->

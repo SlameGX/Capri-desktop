@@ -57,8 +57,10 @@ export class Panel {
     this.decodeTimer = null;
     this.anchor = { x: 0, y: 0, side: 1 };
     this.view = { w: innerWidth, h: innerHeight };
-    this.onChar = null;    // (mood) => void, for the voice blips
-    this.onTalk = null;    // (talking: boolean) => void
+    this.onChar = null;       // (mood, ch) => void, for the voice blips & mouth pulse
+    this.onStreamChar = null; // (ch) => void, silent mouth pulse while chat streams
+    this.onTalk = null;       // (talking: boolean) => void
+    this.streamTalking = false;
     this.suspended = false;
     this.tickerAction = null;
     this.tickerShownAt = 0;
@@ -424,10 +426,19 @@ export class Panel {
 
   streamStep() {
     const chars = this.streamTo;
+    const prevShown = this.streamShown;
     const behind = chars.length - this.streamShown;
     this.streamShown += Math.min(behind, Math.max(2, Math.ceil(behind / 14)));
     this.streamAt = chars.slice(0, this.streamShown);
     const caughtUp = this.streamShown >= chars.length;
+    if (this.streamShown > prevShown) {
+      if (!this.streamTalking) {
+        this.streamTalking = true;
+        this.onTalk?.(true);
+      }
+      const ch = chars[this.streamShown - 1];
+      if (ch && !/\s/.test(ch)) this.onStreamChar?.(ch);
+    }
     if (caughtUp && this.streamDone) {
       this.stopStream();
       this.line.textContent = chars.join('');
@@ -451,6 +462,10 @@ export class Panel {
     this.streamTimer = null;
     this.streamShown = 0;
     this.streamAt = [];
+    if (this.streamTalking) {
+      this.streamTalking = false;
+      this.onTalk?.(false);
+    }
   }
 
   // a jolt through her finished answer: split colours, slices knocked sideways
@@ -596,7 +611,7 @@ export class Panel {
         tail += chars[i] === ' ' ? ' ' : NOISE[Math.floor(Math.random() * NOISE.length)];
       }
       this.line.textContent = head + tail;
-      if (chars[done - 1] && chars[done - 1] !== ' ') this.onChar?.(kind);
+      if (chars[done - 1] && chars[done - 1] !== ' ') this.onChar?.(kind, chars[done - 1]);
       if (done >= chars.length) {
         clearInterval(this.decodeTimer);
         this.line.textContent = text;

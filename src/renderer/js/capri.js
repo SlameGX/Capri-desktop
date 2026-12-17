@@ -267,10 +267,15 @@ export class Capri {
 
     this.p = {
       seed: 0, boil: 0.9, hair: 0, head: 0, mane: 0, armL: 0, armR: 0, longL: 1, longR: 1, sit: 0, kickL: 0, kickR: 0,
+      mouth: 0,
       smear: [0, 0], echo: [0, 0],
       glitch: 0, glitchSeed: 0, split: 0, collapse: 0, dissolve: 0, sparkle: 1, grade: 1,
       sil: INK, silAmount: 0, misreg: [-2.6, 2.2], alpha: 1,
     };
+    this.talking = false;
+    this.mouthPulse = 0;
+    this.mouthPulseAt = -Infinity;
+    this.mouthLevel = 0;
     this.bob = 0;
     this.tilt = 0;
     this.sx = 1;
@@ -834,9 +839,19 @@ export class Capri {
 
   interval() {
     if (this.stance === 'fall' || this.stance === 'walk' || this.stance === 'climb' || this.stance === 'wall_slide' || this.perchFollowTarget) return 0;
-    if (this.busy || this.act?.player.act.fps === 24) return ON_ONES;
+    if (this.busy || this.act?.player.act.fps === 24 || this.talking || this.mouthLevel > 0.01) return ON_ONES;
     if (this.musicPlaying && (this.musicBeat || this.musicSpin || this.musicEnergy > 0.25) && this.canReactToMusic()) return ON_ONES;
     return this.mode === 'sleep' ? ASLEEP : ON_TWOS;
+  }
+
+  setTalking(on) {
+    this.talking = Boolean(on);
+    if (!this.talking) this.mouthPulse = 0;
+  }
+
+  pulseMouth(strength = 0.85) {
+    this.mouthPulse = clamp(Number(strength) || 0, 0, 1);
+    this.mouthPulseAt = performance.now();
   }
 
   loop(now) {
@@ -1283,6 +1298,21 @@ export class Capri {
     p.longR = pose.longR + (beat?.longR || 0);
     p.kickL = pose.kickL + (beat?.kickL || 0);
     p.kickR = pose.kickR + (beat?.kickR || 0);
+    const pulseAge = now - this.mouthPulseAt;
+    let speechMouth = 0;
+    if (pulseAge >= 0 && pulseAge < 190) {
+      speechMouth = this.mouthPulse * (1 - pulseAge / 190);
+    } else if (this.talking) {
+      speechMouth = 0.16 + 0.56 * Math.abs(Math.sin(now * 0.017)) * (0.55 + 0.45 * Math.sin(now * 0.0073));
+    }
+    const musicMouth = (beat && this.musicBands?.vocal > 0.34)
+      ? clamp((this.musicBands.vocal - 0.34) * 1.35, 0, 0.72)
+      : 0;
+    const mouthTarget = clamp(Math.max(pose.mouth || 0, speechMouth, musicMouth), 0, 1);
+    const mouthRate = mouthTarget > this.mouthLevel ? 0.68 : 0.42;
+    this.mouthLevel += (mouthTarget - this.mouthLevel) * mouthRate;
+    if (this.mouthLevel < 0.008 && mouthTarget === 0) this.mouthLevel = 0;
+    p.mouth = this.mouthLevel;
     p.smear = pose.smear;
     p.echo = (beat && (beat.echo[0] || beat.echo[1]))
       ? [pose.echo[0] + beat.echo[0], pose.echo[1] + beat.echo[1]]

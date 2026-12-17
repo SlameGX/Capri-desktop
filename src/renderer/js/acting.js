@@ -22,7 +22,7 @@ const rep = (n, keys) => Array.from({ length: n }, () => keys).flat();
 
 export const NEUTRAL = {
   head: 0, mane: 0, hair: 0, tilt: 0, bob: 0, sx: 1, sy: 1, armL: 0, armR: 0, longL: 1, longR: 1,
-  smear: [0, 0], echo: [0, 0], kickL: 0, kickR: 0,
+  smear: [0, 0], echo: [0, 0], kickL: 0, kickR: 0, mouth: 0,
 };
 
 export const ACTS = {
@@ -155,8 +155,18 @@ export const ACTS = {
 
   // ---- one-shot acts ----
 
-  // little nods while the words come out, two drawings on threes
-  talk: { priority: 0, keys: rep(2, [[3, { head: 0.04, mane: 0.08 }], [3, { head: 0, mane: 0.03 }]]) },
+  // little nods while the words come out, expressive syllable mouth beats
+  talk: {
+    priority: 0,
+    keys: [
+      [2, { head: 0.04, mane: 0.08, mouth: 0.78 }],
+      [2, { head: 0.02, mane: 0.05, mouth: 0.22 }],
+      [2, { head: 0.05, mane: 0.09, mouth: 0.94 }],
+      [2, { head: 0, mane: 0.03, mouth: 0.42 }],
+      [2, { head: 0.03, mane: 0.07, mouth: 0.68 }],
+      [2, { head: 0, mane: 0.03, mouth: 0.08 }],
+    ],
+  },
 
   // friendly wave at you
   wave: {
@@ -296,9 +306,9 @@ export const ACTS = {
       [1, { sy: 1.24, sx: 0.85, bob: -16, arms: 0.55, mane: 0.45, smear: [0, 22], echo: [12, 0] }, 'launch'],
       [2, { sy: 1.1, sx: 0.94, bob: -30, arms: 1.45, mane: 0.85, echo: [20, -4] }, 'peak'],
       [10, { bob: -36, arms: 1.32, mane: 0.78, head: 0.05 }],
-      [2, { bob: -34, arms: 1.18, mane: 0.7, head: -0.08 }, 'laugh'],
-      [2, { bob: -38, arms: 1.36, mane: 0.8, head: 0.08 }],
-      ...rep(4, [[2, { bob: -34, arms: 1.18, mane: 0.7, head: -0.08 }], [2, { bob: -38, arms: 1.36, mane: 0.8, head: 0.08 }]]),
+      [2, { bob: -34, arms: 1.18, mane: 0.7, head: -0.08, mouth: 0.88 }, 'laugh'],
+      [2, { bob: -38, arms: 1.36, mane: 0.8, head: 0.08, mouth: 0.48 }],
+      ...rep(4, [[2, { bob: -34, arms: 1.18, mane: 0.7, head: -0.08, mouth: 0.85 }], [2, { bob: -38, arms: 1.36, mane: 0.8, head: 0.08, mouth: 0.42 }]]),
       [2, { bob: -24, arms: 0.7, mane: 0.45, sy: 1.04 }, 'speak'],
       [2, { bob: -8, arms: 0.15, mane: 0.2, sy: 1.06, sx: 0.96, smear: [0, -12] }],
       [2, { bob: 3, arms: -0.15, mane: -0.06, sy: 0.88, sx: 1.08 }],
@@ -436,9 +446,9 @@ export const ACTS = {
   flinch: {
     priority: 2,
     keys: [
-      [2, { head: 0.22, tilt: 4, sx: 0.92, sy: 1.06, mane: -0.12, bob: 5, smear: [-10, 0], arms: -0.32 }],
-      [5, { head: 0.18, tilt: 3.4, mane: -0.1, bob: 4, arms: -0.22 }],
-      [1, { head: 0.09, tilt: 1.5, bob: 2, arms: -0.08 }],
+      [2, { head: 0.22, tilt: 4, sx: 0.92, sy: 1.06, mane: -0.12, bob: 5, smear: [-10, 0], arms: -0.32, mouth: 0.56 }],
+      [5, { head: 0.18, tilt: 3.4, mane: -0.1, bob: 4, arms: -0.22, mouth: 0.34 }],
+      [1, { head: 0.09, tilt: 1.5, bob: 2, arms: -0.08, mouth: 0.12 }],
     ],
   },
 

@@ -1,5 +1,15 @@
 // Character & Skin Studio renderer controller.
-import { defaultAngleRig, jointsForAngle, mirrorAngleRig, normalizeAngleRig, normalizeRig } from './rig.js';
+import {
+  DEFAULT_MOUTH_COLOR,
+  MOUTH_JOINT_DEF,
+  defaultAngleRig,
+  defaultMouthFor,
+  jointsForAngle,
+  mirrorAngleRig,
+  normalizeAngleRig,
+  normalizeMouthColor,
+  normalizeRig,
+} from './rig.js';
 import { detectRigFromImage } from './autorig.js';
 import { SpriteRenderer } from './sprite.js';
 import { NEUTRAL, Player } from './acting.js';
@@ -127,10 +137,15 @@ function setEditorStep(step) {
     panel.hidden = !on;
     panel.classList.toggle('is-active', on);
   }
-  if (step === 'rig' && $('#f-rig').value === 'rigged' && previewSprites.front) {
-    if (previewAngle === 'all') setAngleTab('front');
-    if (!pinsEnabled && activeTestAnim === 'stop') {
-      pinsEnabled = true;
+  if (step === 'rig' && previewSprites.front) {
+    const mode = $('#f-rig').value;
+    if (mode === 'rigged') {
+      if (previewAngle === 'all') setAngleTab('front');
+      if (!pinsEnabled && activeTestAnim === 'stop') {
+        pinsEnabled = true;
+      }
+    } else if (mode === 'custom' && rigData[activeRigAngle()]?.mouthEnabled && previewAngle === 'all') {
+      setAngleTab('front');
     }
   }
   updateCreatorPreview();
@@ -519,7 +534,7 @@ function zoomAt(nextZoom, clientX = null, clientY = null) {
   }
   previewZoom = clamped;
   applyZoomTransform();
-  if (pinsEnabled && previewAngle !== 'all' && activeTestAnim === 'stop') {
+  if (canShowRigOverlay()) {
     renderRigOverlay();
   }
 }
@@ -529,7 +544,7 @@ function resetZoom() {
   previewPanX = 0;
   previewPanY = 0;
   applyZoomTransform();
-  if (pinsEnabled && previewAngle !== 'all' && activeTestAnim === 'stop') {
+  if (canShowRigOverlay()) {
     renderRigOverlay();
   }
 }
@@ -561,12 +576,83 @@ function activeStageLayer(angle = previewAngle) {
   return { directUrl, mirrorUrl, isBodyLayer: false };
 }
 
+function canShowRigOverlay() {
+  if (editorStep !== 'rig' || previewAngle === 'all' || activeTestAnim !== 'stop') return false;
+  const layer = activeStageLayer(previewAngle);
+  if (!layer.directUrl && !layer.mirrorUrl) return false;
+  const mode = $('#f-rig')?.value || 'custom';
+  if (mode === 'rigged') return pinsEnabled;
+  if (mode === 'custom') return Boolean(rigData[activeRigAngle()]?.mouthEnabled);
+  return false;
+}
+
 function activeJointDefs(angle = activeRigAngle()) {
-  const defs = jointsForAngle(angle);
+  const mode = $('#f-rig')?.value || 'custom';
+  const mouthOn = Boolean(rigData[angle]?.mouthEnabled);
+  if (mode !== 'rigged') {
+    return mouthOn ? [{ ...MOUTH_JOINT_DEF }] : [];
+  }
+  const defs = jointsForAngle(angle, { includeMouth: mouthOn });
   if (!isSideAngle(angle)) return defs;
   if (sideWizardStep === 'arms') return defs.filter((d) => SIDE_ARM_KEYS.has(d.key));
   if (sideWizardStep === 'body') return defs.filter((d) => !SIDE_ARM_KEYS.has(d.key));
   return defs;
+}
+
+function syncMouthRigUI() {
+  const card = $('#mouth-rig-card');
+  if (!card) return;
+  const mode = $('#f-rig')?.value || 'custom';
+  const supported = mode === 'custom' || mode === 'rigged';
+  card.hidden = !supported;
+  if (!supported) return;
+
+  const angle = activeRigAngle();
+  const angleLabel = angle === 'left' ? 'Sol' : angle === 'right' ? 'Sağ' : 'Ön';
+  const angleBadge = $('#mouth-rig-angle-badge');
+  if (angleBadge) angleBadge.textContent = angleLabel;
+
+  const rig = rigData[angle];
+  const enabled = Boolean(rig?.mouthEnabled);
+  card.classList.toggle('is-enabled', enabled);
+
+  const checkbox = $('#f-mouth-enabled');
+  if (checkbox) checkbox.checked = enabled;
+
+  const controls = $('#mouth-rig-controls');
+  if (controls) controls.hidden = !enabled;
+
+  const hint = $('#mouth-rig-hint');
+  if (hint) {
+    hint.textContent = enabled
+      ? `${angleLabel} açıda pembe ağız pinini dudağın ortasına sürükle. İstersen ok tuşlarıyla ince ayar yap.`
+      : 'Kapalı. İstersen açıp ağız pinini yerleştirerek konuşma animasyonu ekleyebilirsin.';
+  }
+
+  const mw = rig?.mouthWidth ?? (angle === 'front' ? 0.070 : 0.050);
+  const mh = rig?.mouthHeight ?? 0.032;
+  const mc = normalizeMouthColor(rig?.mouthColor, DEFAULT_MOUTH_COLOR);
+
+  const wInput = $('#f-mouth-width');
+  const hInput = $('#f-mouth-height');
+  const cInput = $('#f-mouth-color');
+  if (wInput) wInput.value = mw.toFixed(3);
+  if ($('#v-mouth-width')) $('#v-mouth-width').textContent = mw.toFixed(3);
+  if (hInput) hInput.value = mh.toFixed(3);
+  if ($('#v-mouth-height')) $('#v-mouth-height').textContent = mh.toFixed(3);
+  if (cInput) cInput.value = mc;
+
+  for (const sw of $$('.swatch[data-mouth-color]')) {
+    sw.classList.toggle('is-active', (sw.dataset.mouthColor || '').toLowerCase() === mc.toLowerCase());
+  }
+
+  const testBtn = $('#btn-mouth-test');
+  if (testBtn) {
+    const talking = activeTestAnim === 'talk';
+    testBtn.textContent = talking ? 'Testi Durdur' : 'Konuşmayı Test Et';
+    testBtn.classList.toggle('is-toggled', talking);
+    testBtn.disabled = !previewSprites.front && !previewSprites.left && !previewSprites.right;
+  }
 }
 
 function syncRigModeUI(mode) {
@@ -589,6 +675,7 @@ function syncRigModeUI(mode) {
   if (panel) panel.hidden = mode !== 'rigged';
   const legacy = $('#legacy-rig-details');
   if (legacy && (mode === 'classic' || mode === 'capri')) legacy.open = true;
+  syncMouthRigUI();
 }
 
 async function setRigMode(mode, { autoDetect = false } = {}) {
@@ -744,11 +831,10 @@ function renderRigOverlay() {
   if (!svg) return;
 
   const isRigged = $('#f-rig').value === 'rigged';
-  const layer = activeStageLayer(previewAngle);
-  const canShowPins = editorStep === 'rig' && isRigged && pinsEnabled && previewAngle !== 'all' && Boolean(layer.directUrl || layer.mirrorUrl) && activeTestAnim === 'stop';
+  const canShowPins = canShowRigOverlay();
   svg.toggleAttribute('hidden', !canShowPins);
-  if (pinBar) pinBar.hidden = !canShowPins;
-  toggleBtn?.classList.toggle('is-toggled', canShowPins);
+  if (pinBar) pinBar.hidden = !(canShowPins && isRigged);
+  toggleBtn?.classList.toggle('is-toggled', canShowPins && isRigged);
 
   const isSideArmOnly = isSideAngle(previewAngle) && sideWizardStep === 'arms';
   const isSideBodyOnly = isSideAngle(previewAngle) && sideWizardStep === 'body';
@@ -767,6 +853,7 @@ function renderRigOverlay() {
 
   const angle = activeRigAngle();
   tposeBtn?.classList.toggle('is-toggled', Boolean(rigData[angle]?.tPose));
+  syncMouthRigUI();
 
   if (!canShowPins) return;
 
@@ -774,7 +861,8 @@ function renderRigOverlay() {
   const tposeCheck = $('#f-tpose');
   if (tposeCheck) tposeCheck.checked = Boolean(rig.tPose);
   tposeBtn?.classList.toggle('is-toggled', Boolean(rig.tPose));
-  buildPinChips(angle);
+  if (isRigged) buildPinChips(angle);
+  else selectedJointKey = 'mouth';
   const defs = activeJointDefs(angle);
   const shR = rig.shoulderRadius ?? rig.armRadius ?? 0.10;
   const elR = rig.elbowRadius ?? rig.armRadius ?? 0.09;
@@ -831,60 +919,94 @@ function renderRigOverlay() {
     svg.append(grp);
   };
 
-  const showArmGuides = !isSideBodyOnly;
-  const showBodyGuides = !isSideArmOnly;
-  if (showArmGuides && showLeft) armGuide(rig.shoulderL, rig.elbowL, rig.handL, '#ff5c7c');
-  if (showArmGuides && showRight) armGuide(rig.shoulderR, rig.elbowR, rig.handR, '#f0b94a');
-
   const bone = (a, b, color, width = 1.05) => svg.append(svgEl('line', {
     x1: PX(a.x), y1: PY(a.y), x2: PX(b.x), y2: PY(b.y),
     stroke: color, 'stroke-width': (width * zScale).toFixed(2), 'stroke-linecap': 'round', opacity: 0.85,
     'pointer-events': 'none',
   }));
 
-  if (showBodyGuides) {
-    svg.append(svgEl('line', {
-      x1: (0.08 * vw).toFixed(2), y1: PY(rig.hipY), x2: (0.92 * vw).toFixed(2), y2: PY(rig.hipY),
-      stroke: '#caa8ff', 'stroke-width': (0.85 * zScale).toFixed(2), 'stroke-dasharray': `${(2.5 * zScale).toFixed(2)} ${(2 * zScale).toFixed(2)}`, opacity: 0.85,
-      'pointer-events': 'none',
-    }));
-  }
-  if (angle === 'front') {
-    svg.append(svgEl('line', {
-      x1: PX(rig.legSplitX), y1: PY(rig.hipY), x2: PX(rig.legSplitX), y2: (0.96 * vh).toFixed(2),
-      stroke: '#9d75ff', 'stroke-width': (0.85 * zScale).toFixed(2), 'stroke-dasharray': `${(2 * zScale).toFixed(2)} ${(2 * zScale).toFixed(2)}`, opacity: 0.8,
-      'pointer-events': 'none',
-    }));
+  if (isRigged) {
+    const showArmGuides = !isSideBodyOnly;
+    const showBodyGuides = !isSideArmOnly;
+    if (showArmGuides && showLeft) armGuide(rig.shoulderL, rig.elbowL, rig.handL, '#ff5c7c');
+    if (showArmGuides && showRight) armGuide(rig.shoulderR, rig.elbowR, rig.handR, '#f0b94a');
+
+    if (showBodyGuides) {
+      svg.append(svgEl('line', {
+        x1: (0.08 * vw).toFixed(2), y1: PY(rig.hipY), x2: (0.92 * vw).toFixed(2), y2: PY(rig.hipY),
+        stroke: '#caa8ff', 'stroke-width': (0.85 * zScale).toFixed(2), 'stroke-dasharray': `${(2.5 * zScale).toFixed(2)} ${(2 * zScale).toFixed(2)}`, opacity: 0.85,
+        'pointer-events': 'none',
+      }));
+    }
+    if (angle === 'front') {
+      svg.append(svgEl('line', {
+        x1: PX(rig.legSplitX), y1: PY(rig.hipY), x2: PX(rig.legSplitX), y2: (0.96 * vh).toFixed(2),
+        stroke: '#9d75ff', 'stroke-width': (0.85 * zScale).toFixed(2), 'stroke-dasharray': `${(2 * zScale).toFixed(2)} ${(2 * zScale).toFixed(2)}`, opacity: 0.8,
+        'pointer-events': 'none',
+      }));
+    }
+
+    if (showBodyGuides) bone(rig.face, rig.neck, '#62d68d');
+    if (angle === 'front') {
+      bone(rig.neck, { x: (rig.shoulderL.x + rig.shoulderR.x) * 0.5, y: (rig.shoulderL.y + rig.shoulderR.y) * 0.5 }, '#8bc2ff');
+      bone(rig.shoulderL, rig.shoulderR, '#f0b94a');
+    } else if (angle === 'left') {
+      bone(rig.neck, rig.shoulderL, '#8bc2ff');
+    } else {
+      bone(rig.neck, rig.shoulderR, '#8bc2ff');
+    }
+    if (showLeft) {
+      if (showArmGuides) {
+        bone(rig.shoulderL, rig.elbowL, '#ff5c7c', 1.3);
+        bone(rig.elbowL, rig.handL, '#ff8ca3', 1.2);
+      }
+      if (showBodyGuides) {
+        bone({ x: rig.kneeL.x, y: rig.hipY }, rig.kneeL, '#38bdf8', 1.2);
+        bone(rig.kneeL, rig.ankleL, '#7dd3fc', 1.15);
+      }
+    }
+    if (showRight) {
+      if (showArmGuides) {
+        bone(rig.shoulderR, rig.elbowR, '#f0b94a', 1.3);
+        bone(rig.elbowR, rig.handR, '#ffe08a', 1.2);
+      }
+      if (showBodyGuides) {
+        bone({ x: rig.kneeR.x, y: rig.hipY }, rig.kneeR, '#fb923c', 1.2);
+        bone(rig.kneeR, rig.ankleR, '#fdba74', 1.15);
+      }
+    }
   }
 
-  if (showBodyGuides) bone(rig.face, rig.neck, '#62d68d');
-  if (angle === 'front') {
-    bone(rig.neck, { x: (rig.shoulderL.x + rig.shoulderR.x) * 0.5, y: (rig.shoulderL.y + rig.shoulderR.y) * 0.5 }, '#8bc2ff');
-    bone(rig.shoulderL, rig.shoulderR, '#f0b94a');
-  } else if (angle === 'left') {
-    bone(rig.neck, rig.shoulderL, '#8bc2ff');
-  } else {
-    bone(rig.neck, rig.shoulderR, '#8bc2ff');
-  }
-  if (showLeft) {
-    if (showArmGuides) {
-      bone(rig.shoulderL, rig.elbowL, '#ff5c7c', 1.3);
-      bone(rig.elbowL, rig.handL, '#ff8ca3', 1.2);
-    }
-    if (showBodyGuides) {
-      bone({ x: rig.kneeL.x, y: rig.hipY }, rig.kneeL, '#38bdf8', 1.2);
-      bone(rig.kneeL, rig.ankleL, '#7dd3fc', 1.15);
-    }
-  }
-  if (showRight) {
-    if (showArmGuides) {
-      bone(rig.shoulderR, rig.elbowR, '#f0b94a', 1.3);
-      bone(rig.elbowR, rig.handR, '#ffe08a', 1.2);
-    }
-    if (showBodyGuides) {
-      bone({ x: rig.kneeR.x, y: rig.hipY }, rig.kneeR, '#fb923c', 1.2);
-      bone(rig.kneeR, rig.ankleR, '#fdba74', 1.15);
-    }
+  // Optional mouth rig zone ellipse preview
+  if (rig.mouthEnabled && rig.mouth && defs.some((d) => d.key === 'mouth')) {
+    const mcx = rig.mouth.x * vw;
+    const mcy = rig.mouth.y * vh;
+    const mrx = (rig.mouthWidth * 0.5) * vw;
+    const mry = (rig.mouthHeight * 0.5) * vh;
+    const mouthCy = mcy + mry * 0.44;
+    svg.append(svgEl('ellipse', {
+      cx: mcx.toFixed(2),
+      cy: mouthCy.toFixed(2),
+      rx: Math.max(0.6, mrx).toFixed(2),
+      ry: Math.max(0.4, mry * 0.72).toFixed(2),
+      fill: normalizeMouthColor(rig.mouthColor, DEFAULT_MOUTH_COLOR),
+      'fill-opacity': '0.38',
+      stroke: '#ff6b9d',
+      'stroke-width': (0.65 * zScale).toFixed(2),
+      'stroke-dasharray': `${(1.4 * zScale).toFixed(2)} ${(1.1 * zScale).toFixed(2)}`,
+      'pointer-events': 'none',
+    }));
+    // Horizontal lip anchor line at mouth center
+    svg.append(svgEl('line', {
+      x1: (mcx - mrx).toFixed(2),
+      y1: mcy.toFixed(2),
+      x2: (mcx + mrx).toFixed(2),
+      y2: mcy.toFixed(2),
+      stroke: '#ff8fb4',
+      'stroke-width': (0.55 * zScale).toFixed(2),
+      opacity: '0.88',
+      'pointer-events': 'none',
+    }));
   }
 
   for (const def of defs) {
@@ -942,14 +1064,14 @@ function applyJointCoord(angle, key, nx, ny) {
     rig[key].y = cy;
   }
   rig.profile = angle === 'front' ? 'front' : 'side';
-  if (angle === 'left' || angle === 'right') {
+  if (key !== 'mouth' && (angle === 'left' || angle === 'right')) {
     const shPt = angle === 'left' ? rig.shoulderL : rig.shoulderR;
     const haPt = angle === 'left' ? rig.handL : rig.handR;
     const dx = angle === 'left' ? (shPt.x - haPt.x) : (haPt.x - shPt.x);
     const dy = haPt.y - shPt.y;
     if (Math.hypot(dx, dy) > 0.12 && Math.atan2(dy, dx) < 0.48) rig.tPose = true;
   }
-  if ($('#f-rig').value === 'custom') syncRigModeUI('rigged');
+  if (key !== 'mouth' && $('#f-rig').value === 'custom') syncRigModeUI('rigged');
   renderRigOverlay();
 }
 
@@ -977,6 +1099,7 @@ function stopRigTest() {
     wrap.hidden = true;
     wrap.style.transform = '';
   }
+  syncMouthRigUI();
 }
 
 function currentShaderForPreview() {
@@ -1073,6 +1196,7 @@ async function startRigTest(anim) {
   }
   previewRenderer.setAngle(effectiveAngle);
   updateStageHud();
+  syncMouthRigUI();
   applyZoomTransform();
 
   const loopAct = anim;
@@ -1088,6 +1212,12 @@ async function startRigTest(anim) {
       d = previewPlayer.sample(now);
     }
     const pose = { ...NEUTRAL, ...(d ? previewPlayer.resolve(d.pose, resolveFacing) : {}) };
+    const talkWave = anim === 'talk'
+      ? Math.max(
+          pose.mouth || 0,
+          (0.18 + 0.72 * Math.abs(Math.sin(now * 0.0135))) * (0.55 + 0.45 * Math.sin(now * 0.0048) > 0.2 ? 1 : 0.12),
+        )
+      : (pose.mouth || 0);
     previewRenderer.draw({
       seed: (now * 0.01) % 100,
       boil: 0.35,
@@ -1101,6 +1231,7 @@ async function startRigTest(anim) {
       sit: pose.sit ?? (anim === 'sit' ? 1 : 0),
       kickL: pose.kickL,
       kickR: pose.kickR,
+      mouth: talkWave,
       smear: pose.smear || [0, 0],
       echo: pose.echo || [0, 0],
       glitch: 0,
@@ -1210,12 +1341,28 @@ function mergeBodyJoints(angle, detected) {
     ...cur,
     face: detected.face,
     neck: detected.neck,
+    ...(detected.mouth ? { mouth: detected.mouth } : {}),
+    mouthEnabled: Boolean(cur.mouthEnabled),
+    mouthWidth: cur.mouthWidth,
+    mouthHeight: cur.mouthHeight,
+    mouthColor: cur.mouthColor,
     hipY: detected.hipY,
     legSplitX: detected.legSplitX,
     kneeL: detected.kneeL,
     ankleL: detected.ankleL,
     kneeR: detected.kneeR,
     ankleR: detected.ankleR,
+  }, angle);
+}
+
+function preserveMouthSettings(prev, detected, angle) {
+  if (!prev) return normalizeAngleRig(detected, angle);
+  return normalizeAngleRig({
+    ...detected,
+    mouthEnabled: Boolean(prev.mouthEnabled),
+    mouthWidth: prev.mouthWidth,
+    mouthHeight: prev.mouthHeight,
+    mouthColor: prev.mouthColor,
   }, angle);
 }
 
@@ -1250,7 +1397,7 @@ async function runAutoRigSilhouette() {
 
   for (const angle of targets) {
     const img = await loadImg(previewSprites[angle]);
-    rigData[angle] = detectRigFromImage(img, angle);
+    rigData[angle] = preserveMouthSettings(rigData[angle], detectRigFromImage(img, angle), angle);
   }
   syncRigModeUI('rigged');
   if (previewAngle === 'all') setAngleTab('front');
@@ -1313,7 +1460,7 @@ async function runAutoRigAI() {
         setRigStatus(res?.error || 'AI Pose Tespiti başarısız.', true);
         return;
       }
-      rigData[angle] = normalizeAngleRig(res.rig, angle);
+      rigData[angle] = preserveMouthSettings(rigData[angle], res.rig, angle);
       lastMeta = res.provider || 'AI';
     }
     syncRigModeUI('rigged');
@@ -1355,7 +1502,7 @@ function updateStageHud() {
   if (hint) {
     if (!showZoom) {
       hint.textContent = 'Görselleri sürükleyip bırakabilir veya açıya tıklayabilirsin';
-    } else if (editorStep === 'rig' && pinsEnabled && activeTestAnim === 'stop' && $('#f-rig').value === 'rigged') {
+    } else if (canShowRigOverlay()) {
       hint.textContent = 'Pinleri sürükle · Tekerlek: Yakınlaştır · Sağ sürükle: Kaydır';
     } else {
       hint.textContent = 'Tekerlek: Yakınlaştır · Sürükle: Kaydır';
@@ -1434,6 +1581,7 @@ function updateCreatorPreview() {
 
   updateSlotThumbs(filterCss);
   updateSideWizardUI();
+  syncMouthRigUI();
   updateReadiness();
 
   if (activeTestAnim !== 'stop') {
@@ -1843,7 +1991,7 @@ async function bindEvents() {
     if (previewAngle !== 'all' || activeTestAnim !== 'stop') e.preventDefault();
   });
 
-  const pinsActive = () => editorStep === 'rig' && pinsEnabled && previewAngle !== 'all' && activeTestAnim === 'stop' && $('#f-rig').value === 'rigged';
+  const pinsActive = () => canShowRigOverlay();
 
   previewStage?.addEventListener('pointerdown', (e) => {
     if (previewAngle === 'all' && activeTestAnim === 'stop') return;
@@ -1985,6 +2133,86 @@ async function bindEvents() {
     });
   }
 
+  // Optional Mouth Rig controls
+  $('#f-mouth-enabled')?.addEventListener('change', (e) => {
+    const enabled = Boolean(e.target.checked);
+    if (enabled && previewAngle === 'all' && previewSprites.front) {
+      setAngleTab('front');
+    }
+    const angle = activeRigAngle();
+    const rig = ensureAngleRig(angle);
+    rig.mouthEnabled = enabled;
+    if (enabled) {
+      if (!rig.mouth) rig.mouth = defaultMouthFor(angle, rig.face, rig.neck);
+      if (isSideAngle(angle) && sideWizardStep === 'arms') sideWizardStep = 'body';
+      if ($('#f-rig').value === 'rigged') pinsEnabled = true;
+      selectedJointKey = 'mouth';
+      stopRigTest();
+      setRigStatus('Ağız rigi açıldı. Pembe ağız pinini dudağa sürükleyip "Konuş" ile test edebilirsin.');
+    } else {
+      if (selectedJointKey === 'mouth') selectedJointKey = 'neck';
+      if (activeTestAnim === 'talk') stopRigTest();
+      setRigStatus('Ağız rigi kapatıldı.');
+    }
+    updateCreatorPreview();
+  });
+
+  const syncLiveMouthPreview = () => {
+    syncMouthRigUI();
+    if (activeTestAnim !== 'stop' && previewRenderer) {
+      previewRenderer.skinConfig.rig = normalizeRig(serializeRigPayload());
+      previewRenderer.applyMouthUniforms();
+    } else {
+      renderRigOverlay();
+    }
+  };
+
+  $('#f-mouth-width')?.addEventListener('input', (e) => {
+    const rig = ensureAngleRig(activeRigAngle());
+    const val = Number(e.target.value) || 0.07;
+    rig.mouthWidth = val;
+    if ($('#v-mouth-width')) $('#v-mouth-width').textContent = val.toFixed(3);
+    syncLiveMouthPreview();
+  });
+
+  $('#f-mouth-height')?.addEventListener('input', (e) => {
+    const rig = ensureAngleRig(activeRigAngle());
+    const val = Number(e.target.value) || 0.032;
+    rig.mouthHeight = val;
+    if ($('#v-mouth-height')) $('#v-mouth-height').textContent = val.toFixed(3);
+    syncLiveMouthPreview();
+  });
+
+  const applyMouthColor = (hex) => {
+    const rig = ensureAngleRig(activeRigAngle());
+    rig.mouthColor = normalizeMouthColor(hex, DEFAULT_MOUTH_COLOR);
+    syncLiveMouthPreview();
+  };
+  for (const sw of $$('.swatch[data-mouth-color]')) {
+    sw.addEventListener('click', () => applyMouthColor(sw.dataset.mouthColor));
+  }
+  $('#f-mouth-color')?.addEventListener('input', (e) => applyMouthColor(e.target.value));
+  $('#f-mouth-color')?.addEventListener('change', (e) => applyMouthColor(e.target.value));
+
+  $('#btn-mouth-test')?.addEventListener('click', () => {
+    if (activeTestAnim === 'talk') {
+      stopRigTest();
+      updateCreatorPreview();
+    } else {
+      startRigTest('talk');
+    }
+  });
+
+  $('#btn-mouth-center')?.addEventListener('click', () => {
+    const angle = activeRigAngle();
+    const rig = ensureAngleRig(angle);
+    rig.mouth = defaultMouthFor(angle, rig.face, rig.neck);
+    selectedJointKey = 'mouth';
+    stopRigTest();
+    updateCreatorPreview();
+    setRigStatus('Ağız pini yüzün altına hizalandı.');
+  });
+
   // Side Profile Layered Wizard
   for (const btn of $$('.side-step-btn')) {
     btn.addEventListener('click', () => setSideWizardStep(btn.dataset.step || 'arms'));
@@ -2025,7 +2253,7 @@ async function bindEvents() {
     };
   };
   rigSvg.addEventListener('pointerdown', (e) => {
-    if (!pinsEnabled || previewAngle === 'all') return;
+    if (!canShowRigOverlay()) return;
     if (e.button !== 0 || spacePanHeld) return;
     e.preventDefault();
     e.stopPropagation();

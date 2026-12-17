@@ -22,6 +22,7 @@ const CUTIN_KEYS = ['grin', 'laugh', 'eyes', 'many', 'look'];
 const IMAGE_EXT = /\.(png|webp|jpe?g)$/i;
 
 const DEFAULT_RIM = [0.94, 0.73, 0.29]; // Miyori honey-amber gold
+const DEFAULT_MOUTH_COLOR = '#521826';
 
 function appUrl(relPath) {
   return `miyori://app/${relPath.replace(/^\/+/, '').replace(/\\/g, '/')}`;
@@ -111,6 +112,11 @@ function miyoriRig() {
       profile: 'front',
       face: { x: 0.50, y: 0.155 },
       neck: { x: 0.50, y: 0.22 },
+      mouthEnabled: true,
+      mouth: { x: 0.500, y: 0.183 },
+      mouthWidth: 0.032,
+      mouthHeight: 0.015,
+      mouthColor: '#732938',
       shoulderL: { x: 0.36, y: 0.26 },
       elbowL: { x: 0.28, y: 0.37 },
       handL: { x: 0.19, y: 0.51 },
@@ -133,6 +139,11 @@ function miyoriRig() {
       profile: 'side',
       face: { x: 0.45, y: 0.155 },
       neck: { x: 0.50, y: 0.22 },
+      mouthEnabled: true,
+      mouth: { x: 0.424, y: 0.184 },
+      mouthWidth: 0.018,
+      mouthHeight: 0.012,
+      mouthColor: '#732938',
       shoulderL: { x: 0.556, y: 0.285 },
       elbowL: { x: 0.552, y: 0.390 },
       handL: { x: 0.538, y: 0.545 },
@@ -155,6 +166,11 @@ function miyoriRig() {
       profile: 'side',
       face: { x: 0.55, y: 0.155 },
       neck: { x: 0.50, y: 0.22 },
+      mouthEnabled: true,
+      mouth: { x: 0.592, y: 0.184 },
+      mouthWidth: 0.018,
+      mouthHeight: 0.012,
+      mouthColor: '#732938',
       shoulderL: { x: 0.454, y: 0.285 },
       elbowL: { x: 0.458, y: 0.390 },
       handL: { x: 0.470, y: 0.545 },
@@ -449,6 +465,7 @@ function getBuiltinSkins() {
       previewUrl: appUrl('assets/miyori/sprite-front.png'),
       portraitUrl: appUrl('assets/miyori/face-look.png'),
       sprites: miyoriSprites(),
+      rig: miyoriRig(),
       faces: defaultFaces(),
       cutins: defaultCutins(),
       shader: {
@@ -550,12 +567,34 @@ function clampNum(v, min, max, fallback) {
   return Math.max(min, Math.min(max, n));
 }
 
+function normalizeMouthColor(raw, fallback = DEFAULT_MOUTH_COLOR) {
+  if (typeof raw === 'string' && /^#?[0-9a-f]{6}$/i.test(raw.trim())) {
+    return `#${raw.trim().replace('#', '').toLowerCase()}`;
+  }
+  return fallback;
+}
+
+function defaultMouthFor(angle = 'front', face = null, neck = null) {
+  const f = face || (angle === 'left' ? { x: 0.45, y: 0.23 } : angle === 'right' ? { x: 0.55, y: 0.23 } : { x: 0.50, y: 0.23 });
+  const n = neck || (angle === 'left' ? { x: 0.48, y: 0.32 } : angle === 'right' ? { x: 0.52, y: 0.32 } : { x: 0.50, y: 0.32 });
+  const xOff = angle === 'left' ? -0.028 : angle === 'right' ? 0.028 : 0;
+  return {
+    x: clampNum(f.x + xOff, 0.01, 0.99, f.x),
+    y: clampNum(f.y + Math.max(0.024, (n.y - f.y) * 0.42), 0.01, 0.99, 0.265),
+  };
+}
+
 function defaultAngleRig(angle = 'front') {
   if (angle === 'left') {
     return {
       profile: 'side',
       face: { x: 0.45, y: 0.23 },
       neck: { x: 0.48, y: 0.32 },
+      mouthEnabled: false,
+      mouth: { x: 0.422, y: 0.268 },
+      mouthWidth: 0.050,
+      mouthHeight: 0.032,
+      mouthColor: DEFAULT_MOUTH_COLOR,
       shoulderL: { x: 0.49, y: 0.37 },
       elbowL: { x: 0.41, y: 0.45 },
       handL: { x: 0.34, y: 0.53 },
@@ -580,6 +619,11 @@ function defaultAngleRig(angle = 'front') {
       profile: 'side',
       face: { x: 0.55, y: 0.23 },
       neck: { x: 0.52, y: 0.32 },
+      mouthEnabled: false,
+      mouth: { x: 0.578, y: 0.268 },
+      mouthWidth: 0.050,
+      mouthHeight: 0.032,
+      mouthColor: DEFAULT_MOUTH_COLOR,
       shoulderL: { x: 0.46, y: 0.37 },
       elbowL: { x: 0.42, y: 0.45 },
       handL: { x: 0.38, y: 0.52 },
@@ -603,6 +647,11 @@ function defaultAngleRig(angle = 'front') {
     profile: 'front',
     face: { x: 0.50, y: 0.23 },
     neck: { x: 0.50, y: 0.32 },
+    mouthEnabled: false,
+    mouth: { x: 0.50, y: 0.268 },
+    mouthWidth: 0.070,
+    mouthHeight: 0.032,
+    mouthColor: DEFAULT_MOUTH_COLOR,
     shoulderL: { x: 0.37, y: 0.37 },
     elbowL: { x: 0.28, y: 0.45 },
     handL: { x: 0.19, y: 0.52 },
@@ -643,6 +692,9 @@ function normalizeAngleRig(raw, angle = 'front') {
   const fb = defaultAngleRig(angle);
   if (!raw || typeof raw !== 'object') return fb;
   const profile = raw.profile === 'side' || raw.profile === 'front' ? raw.profile : fb.profile;
+  const face = normPoint(raw.face, fb.face);
+  const neck = normPoint(raw.neck, fb.neck);
+  const fbMouth = defaultMouthFor(angle, face, neck);
   const shoulderL = normPoint(raw.shoulderL, fb.shoulderL);
   const handL = normPoint(raw.handL, fb.handL);
   const shoulderR = normPoint(raw.shoulderR, fb.shoulderR);
@@ -656,8 +708,13 @@ function normalizeAngleRig(raw, angle = 'front') {
   const handRadius = clampNum(raw.handRadius, 0.015, 0.28, hasLegacyArmR ? armRadius : fb.handRadius);
   return {
     profile,
-    face: normPoint(raw.face, fb.face),
-    neck: normPoint(raw.neck, fb.neck),
+    face,
+    neck,
+    mouthEnabled: Boolean(raw.mouthEnabled),
+    mouth: normPoint(raw.mouth, fbMouth),
+    mouthWidth: clampNum(raw.mouthWidth, 0.015, 0.22, fb.mouthWidth),
+    mouthHeight: clampNum(raw.mouthHeight, 0.008, 0.14, fb.mouthHeight),
+    mouthColor: normalizeMouthColor(raw.mouthColor, fb.mouthColor),
     shoulderL,
     elbowL: normPoint(raw.elbowL, midPoint(shoulderL, handL)),
     handL,

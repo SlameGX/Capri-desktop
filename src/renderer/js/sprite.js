@@ -50,6 +50,11 @@ uniform vec2 uMisreg;
 uniform vec3 uRim;
 uniform float uAlpha;
 uniform float uPx;
+uniform float uMouth;
+uniform float uMouthEnabled;
+uniform vec2 uRigMouth;
+uniform vec2 uRigMouthSize;
+uniform vec3 uMouthColor;
 
 const float AXIS = 118.0;
 
@@ -112,6 +117,54 @@ vec2 settle(vec2 p) {
   }
   q += (vec2(vnoise(q * 0.075 + uSeed * 13.7), vnoise(q * 0.075 + uSeed * 7.3 + 31.0)) - 0.5) * 2.0 * uBoil;
   return q;
+}
+
+vec2 warpMouth(vec2 s) {
+  if (uMouthEnabled < 0.5 || uMouth <= 0.005) return s;
+  float open = clamp(uMouth, 0.0, 1.0);
+  float rx = max(1.5, uRigMouthSize.x);
+  float ryMax = max(1.2, uRigMouthSize.y);
+  vec2 d = s - uRigMouth;
+  if (abs(d.x) > rx * 2.5 || d.y < -ryMax || d.y > ryMax * 4.2 + 12.0) return s;
+  float ry = ryMax * open;
+  float wx = exp(-(d.x * d.x) / max(6.0, rx * rx * 2.0));
+  float wy = smoothstep(-1.0, max(1.0, ry * 0.60), d.y) * (1.0 - smoothstep(ry * 1.10, ryMax * 3.0 + 8.0, d.y));
+  return vec2(s.x, s.y - ry * 0.42 * wx * wy);
+}
+
+vec4 applyMouthStraight(vec4 c, vec2 s) {
+  if (uMouthEnabled < 0.5 || uMouth <= 0.005 || c.a <= 0.08) return c;
+  float open = clamp(uMouth, 0.0, 1.0);
+  float rx = max(1.5, uRigMouthSize.x);
+  float ryMax = max(1.2, uRigMouthSize.y);
+  vec2 d = s - uRigMouth;
+  if (abs(d.x) > rx * 1.5 || abs(d.y) > ryMax * 2.0 + 4.0) return c;
+  float ry = max(0.65, ryMax * open);
+  float rxNow = rx * mix(0.84, 1.02, sin(open * 2.15));
+  float topEdge = -ry * 0.22;
+  float botEdge = ry * 1.10;
+  float cy = (topEdge + botEdge) * 0.5;
+  float hy = max(0.65, (botEdge - topEdge) * 0.5);
+  float nx = d.x / max(1.2, rxNow);
+  float cornerCurve = 0.14 * nx * nx;
+  float ny = (d.y - cy - cornerCurve * hy) / hy;
+  ny *= ny < 0.0 ? 1.14 : 0.96;
+  float dist = sqrt(nx * nx + ny * ny);
+  float aa = clamp(0.42 / max(1.2, min(rxNow, hy)), 0.05, 0.20);
+  float inside = 1.0 - smoothstep(1.0 - aa, 1.0 + aa, dist);
+  if (inside <= 0.001) return c;
+  vec3 cavity = mix(uMouthColor * 0.62, uMouthColor * 1.08, smoothstep(-0.70, 0.60, ny));
+  float tongueD = length(vec2(nx * 1.10, (ny - 0.55) * 1.45));
+  float tongueW = (1.0 - smoothstep(0.45, 0.78, tongueD)) * smoothstep(0.20, 0.55, open);
+  vec3 tongueCol = clamp(uMouthColor * 1.72 + vec3(0.26, 0.12, 0.14), 0.0, 1.0);
+  cavity = mix(cavity, tongueCol, tongueW * 0.75);
+  float teethW = smoothstep(-0.38, -0.78, ny) * (1.0 - smoothstep(0.62, 0.90, abs(nx))) * smoothstep(0.42, 0.76, open);
+  cavity = mix(cavity, vec3(0.97, 0.94, 0.92), teethW * 0.65);
+  float rimW = smoothstep(0.76, 0.96, dist);
+  cavity = mix(cavity, uMouthColor * vec3(0.48, 0.42, 0.45), rimW * 0.72);
+  float alphaGate = smoothstep(0.15, 0.55, c.a);
+  c.rgb = mix(c.rgb, cavity, inside * alphaGate);
+  return c;
 }
 `;
 
@@ -340,7 +393,7 @@ vec2 customWarp(vec2 q) {
 
 vec4 sampleChar(vec2 q) {
   vec2 s = customWarp(q);
-  vec4 c = tex(s);
+  vec4 c = applyMouthStraight(tex(warpMouth(s)), s);
   if (c.a <= 0.0) return vec4(0.0);
   if (uGrade > 0.001) {
     vec3 h = rgb2hsv(c.rgb);
@@ -440,6 +493,11 @@ uniform float uRigProfile; // front: 0.0; side: +1.0 = left, -1.0 = right
 
 vec4 sampleRigged(vec2 s) {
   vec4 c = tex(s);
+  return vec4(c.rgb * c.a, c.a);
+}
+
+vec4 sampleRiggedTorso(vec2 s) {
+  vec4 c = applyMouthStraight(tex(warpMouth(s)), s);
   return vec4(c.rgb * c.a, c.a);
 }
 
@@ -723,14 +781,14 @@ vec4 torsoRig(vec2 q, bool hideArms) {
   float maskA = hideArms ? armMaskAll(qB) : 0.0;
   float erase = smoothstep(0.04, 0.45, maskA);
   if (!legsActive()) {
-    return erase >= 0.999 ? vec4(0.0) : sampleRigged(qB) * (1.0 - erase);
+    return erase >= 0.999 ? vec4(0.0) : sampleRiggedTorso(qB) * (1.0 - erase);
   }
   float climbW = climbFactor();
   float kLY = uRigHipY + (kneeLY() - uRigHipY) * thighScale();
   float kRY = uRigHipY + (kneeRY() - uRigHipY) * thighScale();
   vec2 qL = frontLegCoords(q, uRigKneeL, uRigAnkleL, kLY, uKickL, -1.0, climbW);
   vec2 qR = frontLegCoords(q, uRigKneeR, uRigAnkleR, kRY, uKickR, 1.0, climbW);
-  vec4 b = (legLMask(qB) + legRMask(qB) > 0.0 || erase >= 0.999) ? vec4(0.0) : sampleRigged(qB) * (1.0 - erase);
+  vec4 b = (legLMask(qB) + legRMask(qB) > 0.0 || erase >= 0.999) ? vec4(0.0) : sampleRiggedTorso(qB) * (1.0 - erase);
   vec4 l = legLMask(qL) > 0.0 ? sampleRigged(qL) : vec4(0.0);
   vec4 r = legRMask(qR) > 0.0 ? sampleRigged(qR) : vec4(0.0);
   vec4 c = l + b * (1.0 - l.a);
@@ -797,7 +855,7 @@ vec4 texBody(vec2 p) {
 }
 
 vec4 sampleBody(vec2 s) {
-  vec4 c = texBody(s);
+  vec4 c = applyMouthStraight(texBody(warpMouth(s)), s);
   return vec4(c.rgb * c.a, c.a);
 }
 
@@ -974,6 +1032,7 @@ const UNIFORMS = [
   'uSit', 'uKickL', 'uKickR',
   'uSmear', 'uEcho', 'uGlitch', 'uGlitchSeed',
   'uSplit', 'uCollapse', 'uDissolve', 'uSparkle', 'uGrade', 'uSil', 'uMisreg', 'uRim', 'uAlpha', 'uPx',
+  'uMouth', 'uMouthEnabled', 'uRigMouth', 'uRigMouthSize', 'uMouthColor',
   'uRigFace', 'uRigNeck', 'uRigShoulderL', 'uRigElbowL', 'uRigHandL', 'uRigShoulderR', 'uRigElbowR', 'uRigHandR',
   'uRigArmRadii', 'uRigArmRest', 'uRigHipY', 'uRigLegSplitX', 'uRigKneeL', 'uRigAnkleL', 'uRigKneeR', 'uRigAnkleR', 'uRigProfile',
   'uBodyTex', 'uBodyFit', 'uHasBodyTex', 'uArmTex', 'uHasArmTex',
@@ -1303,6 +1362,7 @@ export class SpriteRenderer {
         this.useProgram(prog);
       } else {
         if (this.u?.uFit) this.gl.uniform4f(this.u.uFit, this.fit.ox, this.fit.oy, this.fit.sw, this.fit.sh);
+        this.applyMouthUniforms();
         this.applyRigUniforms();
       }
       this.syncBodyTexture();
@@ -1385,6 +1445,26 @@ export class SpriteRenderer {
     gl.uniform1f(u.uRigProfile, isSide ? (this.angle === 'left' ? 1 : -1) : 0);
   }
 
+  applyMouthUniforms() {
+    const { gl, u, fit } = this;
+    if (!gl || !u || !u.uMouthEnabled || !fit) return;
+    const ar = this.activeAngleRig();
+    const enabled = Boolean(ar?.mouthEnabled && ar?.mouth);
+    gl.uniform1f(u.uMouthEnabled, enabled ? 1 : 0);
+    if (!enabled) return;
+    const px = (nx) => fit.ox + nx * fit.sw;
+    const py = (ny) => fit.oy + ny * fit.sh;
+    if (u.uRigMouth) gl.uniform2f(u.uRigMouth, px(ar.mouth.x), py(ar.mouth.y));
+    if (u.uRigMouthSize) gl.uniform2f(u.uRigMouthSize, ar.mouthWidth * fit.sw * 0.5, ar.mouthHeight * fit.sh * 0.5);
+    if (u.uMouthColor) {
+      const clean = String(ar.mouthColor || '#521826').replace('#', '');
+      const r = clean.length === 6 ? parseInt(clean.slice(0, 2), 16) / 255 : 0.32;
+      const g = clean.length === 6 ? parseInt(clean.slice(2, 4), 16) / 255 : 0.094;
+      const b = clean.length === 6 ? parseInt(clean.slice(4, 6), 16) / 255 : 0.149;
+      gl.uniform3f(u.uMouthColor, r, g, b);
+    }
+  }
+
   applySkinUniforms() {
     const { gl, u, fit, skinConfig } = this;
     if (!gl || !u) return;
@@ -1392,6 +1472,7 @@ export class SpriteRenderer {
     if (u.uHasArms) gl.uniform1f(u.uHasArms, skinConfig.hasArms);
     if (u.uHueShift) gl.uniform1f(u.uHueShift, skinConfig.hueShift);
     this.syncBodyTexture();
+    this.applyMouthUniforms();
     this.applyRigUniforms();
   }
 
@@ -1458,6 +1539,7 @@ export class SpriteRenderer {
     gl.uniform2f(u.uMisreg, s.misreg[0], s.misreg[1]);
     gl.uniform3f(u.uRim, skinConfig.rim[0], skinConfig.rim[1], skinConfig.rim[2]);
     gl.uniform1f(u.uAlpha, s.alpha);
+    if (u.uMouth) gl.uniform1f(u.uMouth, s.mouth || 0);
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
   }
 }

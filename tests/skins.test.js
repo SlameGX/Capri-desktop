@@ -31,6 +31,9 @@ test('skins: lists current Miyori default and theme variants', () => {
     assert.ok(current[0].sprites.rightBody, 'Default Miyori skin should include right armless body');
     assert.ok(current[0].sprites.leftArm, 'Default Miyori skin should include isolated left arm sprite');
     assert.ok(current[0].sprites.rightArm, 'Default Miyori skin should include isolated right arm sprite');
+    assert.equal(current[0].rig?.front?.mouthEnabled, true, 'Default Miyori front rig should enable mouth rigging');
+    assert.equal(current[0].rig?.left?.mouthEnabled, true, 'Default Miyori left rig should enable mouth rigging');
+    assert.equal(current[0].rig?.right?.mouthEnabled, true, 'Default Miyori right rig should enable mouth rigging');
     assert.ok(variants.length >= 11, `Should include built-in Miyori color skins and variants, got ${variants.length}`);
 
     // Verify all 10 full color skins have dedicated sprite/face/cutin packs and full rig
