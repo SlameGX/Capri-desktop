@@ -23,6 +23,7 @@ const IMAGE_EXT = /\.(png|webp|jpe?g)$/i;
 
 const DEFAULT_RIM = [0.94, 0.73, 0.29]; // Miyori honey-amber gold
 const DEFAULT_MOUTH_COLOR = '#521826';
+const DEFAULT_EYELID_COLOR = '#f6d7c3';
 
 function appUrl(relPath) {
   return `miyori://app/${relPath.replace(/^\/+/, '').replace(/\\/g, '/')}`;
@@ -117,6 +118,12 @@ function miyoriRig() {
       mouthWidth: 0.032,
       mouthHeight: 0.015,
       mouthColor: '#732938',
+      eyesEnabled: true,
+      eyeL: { x: 0.456, y: 0.153 },
+      eyeR: { x: 0.544, y: 0.153 },
+      eyeWidth: 0.050,
+      eyeHeight: 0.019,
+      eyelidColor: '#fde5d4',
       shoulderL: { x: 0.36, y: 0.26 },
       elbowL: { x: 0.28, y: 0.37 },
       handL: { x: 0.19, y: 0.51 },
@@ -144,6 +151,12 @@ function miyoriRig() {
       mouthWidth: 0.018,
       mouthHeight: 0.012,
       mouthColor: '#732938',
+      eyesEnabled: true,
+      eyeL: { x: 0.452, y: 0.152 },
+      eyeR: { x: 0.452, y: 0.152 },
+      eyeWidth: 0.038,
+      eyeHeight: 0.019,
+      eyelidColor: '#fde3d1',
       shoulderL: { x: 0.556, y: 0.285 },
       elbowL: { x: 0.552, y: 0.390 },
       handL: { x: 0.538, y: 0.545 },
@@ -171,6 +184,12 @@ function miyoriRig() {
       mouthWidth: 0.018,
       mouthHeight: 0.012,
       mouthColor: '#732938',
+      eyesEnabled: true,
+      eyeL: { x: 0.566, y: 0.152 },
+      eyeR: { x: 0.566, y: 0.152 },
+      eyeWidth: 0.038,
+      eyeHeight: 0.019,
+      eyelidColor: '#fde3d1',
       shoulderL: { x: 0.454, y: 0.285 },
       elbowL: { x: 0.458, y: 0.390 },
       handL: { x: 0.470, y: 0.545 },
@@ -567,11 +586,19 @@ function clampNum(v, min, max, fallback) {
   return Math.max(min, Math.min(max, n));
 }
 
-function normalizeMouthColor(raw, fallback = DEFAULT_MOUTH_COLOR) {
+function normalizeHexColor(raw, fallback) {
   if (typeof raw === 'string' && /^#?[0-9a-f]{6}$/i.test(raw.trim())) {
     return `#${raw.trim().replace('#', '').toLowerCase()}`;
   }
   return fallback;
+}
+
+function normalizeMouthColor(raw, fallback = DEFAULT_MOUTH_COLOR) {
+  return normalizeHexColor(raw, fallback);
+}
+
+function normalizeEyelidColor(raw, fallback = DEFAULT_EYELID_COLOR) {
+  return normalizeHexColor(raw, fallback);
 }
 
 function defaultMouthFor(angle = 'front', face = null, neck = null) {
@@ -581,6 +608,26 @@ function defaultMouthFor(angle = 'front', face = null, neck = null) {
   return {
     x: clampNum(f.x + xOff, 0.01, 0.99, f.x),
     y: clampNum(f.y + Math.max(0.024, (n.y - f.y) * 0.42), 0.01, 0.99, 0.265),
+  };
+}
+
+function defaultEyesFor(angle = 'front', face = null, neck = null) {
+  const f = face || (angle === 'left' ? { x: 0.45, y: 0.23 } : angle === 'right' ? { x: 0.55, y: 0.23 } : { x: 0.50, y: 0.23 });
+  const n = neck || (angle === 'left' ? { x: 0.48, y: 0.32 } : angle === 'right' ? { x: 0.52, y: 0.32 } : { x: 0.50, y: 0.32 });
+  const headSpan = Math.max(0.055, n.y - f.y);
+  const eyeY = clampNum(f.y - headSpan * 0.04, 0.01, 0.99, 0.22);
+  if (angle === 'left') {
+    const pt = { x: clampNum(f.x - 0.004, 0.01, 0.99, 0.446), y: eyeY };
+    return { eyeL: pt, eyeR: { ...pt } };
+  }
+  if (angle === 'right') {
+    const pt = { x: clampNum(f.x + 0.004, 0.01, 0.99, 0.554), y: eyeY };
+    return { eyeL: { ...pt }, eyeR: pt };
+  }
+  const dx = clampNum(headSpan * 0.52, 0.036, 0.072, 0.048);
+  return {
+    eyeL: { x: clampNum(f.x - dx, 0.01, 0.99, 0.452), y: eyeY },
+    eyeR: { x: clampNum(f.x + dx, 0.01, 0.99, 0.548), y: eyeY },
   };
 }
 
@@ -595,6 +642,12 @@ function defaultAngleRig(angle = 'front') {
       mouthWidth: 0.050,
       mouthHeight: 0.032,
       mouthColor: DEFAULT_MOUTH_COLOR,
+      eyesEnabled: false,
+      eyeL: { x: 0.446, y: 0.226 },
+      eyeR: { x: 0.446, y: 0.226 },
+      eyeWidth: 0.048,
+      eyeHeight: 0.022,
+      eyelidColor: DEFAULT_EYELID_COLOR,
       shoulderL: { x: 0.49, y: 0.37 },
       elbowL: { x: 0.41, y: 0.45 },
       handL: { x: 0.34, y: 0.53 },
@@ -624,6 +677,12 @@ function defaultAngleRig(angle = 'front') {
       mouthWidth: 0.050,
       mouthHeight: 0.032,
       mouthColor: DEFAULT_MOUTH_COLOR,
+      eyesEnabled: false,
+      eyeL: { x: 0.554, y: 0.226 },
+      eyeR: { x: 0.554, y: 0.226 },
+      eyeWidth: 0.048,
+      eyeHeight: 0.022,
+      eyelidColor: DEFAULT_EYELID_COLOR,
       shoulderL: { x: 0.46, y: 0.37 },
       elbowL: { x: 0.42, y: 0.45 },
       handL: { x: 0.38, y: 0.52 },
@@ -652,6 +711,12 @@ function defaultAngleRig(angle = 'front') {
     mouthWidth: 0.070,
     mouthHeight: 0.032,
     mouthColor: DEFAULT_MOUTH_COLOR,
+    eyesEnabled: false,
+    eyeL: { x: 0.452, y: 0.226 },
+    eyeR: { x: 0.548, y: 0.226 },
+    eyeWidth: 0.064,
+    eyeHeight: 0.024,
+    eyelidColor: DEFAULT_EYELID_COLOR,
     shoulderL: { x: 0.37, y: 0.37 },
     elbowL: { x: 0.28, y: 0.45 },
     handL: { x: 0.19, y: 0.52 },
@@ -695,6 +760,7 @@ function normalizeAngleRig(raw, angle = 'front') {
   const face = normPoint(raw.face, fb.face);
   const neck = normPoint(raw.neck, fb.neck);
   const fbMouth = defaultMouthFor(angle, face, neck);
+  const fbEyes = defaultEyesFor(angle, face, neck);
   const shoulderL = normPoint(raw.shoulderL, fb.shoulderL);
   const handL = normPoint(raw.handL, fb.handL);
   const shoulderR = normPoint(raw.shoulderR, fb.shoulderR);
@@ -715,6 +781,12 @@ function normalizeAngleRig(raw, angle = 'front') {
     mouthWidth: clampNum(raw.mouthWidth, 0.015, 0.22, fb.mouthWidth),
     mouthHeight: clampNum(raw.mouthHeight, 0.008, 0.14, fb.mouthHeight),
     mouthColor: normalizeMouthColor(raw.mouthColor, fb.mouthColor),
+    eyesEnabled: Boolean(raw.eyesEnabled),
+    eyeL: normPoint(raw.eyeL, fbEyes.eyeL),
+    eyeR: normPoint(raw.eyeR, fbEyes.eyeR),
+    eyeWidth: clampNum(raw.eyeWidth, 0.015, 0.22, fb.eyeWidth),
+    eyeHeight: clampNum(raw.eyeHeight, 0.008, 0.14, fb.eyeHeight),
+    eyelidColor: normalizeEyelidColor(raw.eyelidColor, fb.eyelidColor),
     shoulderL,
     elbowL: normPoint(raw.elbowL, midPoint(shoulderL, handL)),
     handL,

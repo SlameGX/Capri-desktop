@@ -22,7 +22,7 @@ const rep = (n, keys) => Array.from({ length: n }, () => keys).flat();
 
 export const NEUTRAL = {
   head: 0, mane: 0, hair: 0, tilt: 0, bob: 0, sx: 1, sy: 1, armL: 0, armR: 0, longL: 1, longR: 1,
-  smear: [0, 0], echo: [0, 0], kickL: 0, kickR: 0, mouth: 0,
+  smear: [0, 0], echo: [0, 0], kickL: 0, kickR: 0, mouth: 0, blink: 0, eyeLook: [0, 0], eyeSmile: 0,
 };
 
 export const ACTS = {
@@ -145,11 +145,30 @@ export const ACTS = {
   sleep: {
     loop: true,
     keys: [
-      [18, { head: 0.1, mane: -0.12, bob: 2, arms: -0.3 }],
-      [1, { head: 0.16, mane: -0.13, bob: 4, arms: -0.34 }],
-      [10, { head: 0.21, mane: -0.15, bob: 5, arms: -0.36 }],
-      [1, { head: 0.06, mane: -0.08, bob: 0, smear: [0, 8], arms: -0.18 }], // jolt
-      [4, { head: 0.08, mane: -0.1, bob: 1, arms: -0.26 }],
+      [18, { head: 0.1, mane: -0.12, bob: 2, arms: -0.3, blink: 1 }],
+      [1, { head: 0.16, mane: -0.13, bob: 4, arms: -0.34, blink: 1 }],
+      [10, { head: 0.21, mane: -0.15, bob: 5, arms: -0.36, blink: 1 }],
+      [1, { head: 0.06, mane: -0.08, bob: 0, smear: [0, 8], arms: -0.18, blink: 0.15 }], // jolt
+      [4, { head: 0.08, mane: -0.1, bob: 1, arms: -0.26, blink: 0.78 }],
+    ],
+  },
+
+  // eye test cycle: natural blink, gaze left/right/up, and happy smiling closed eyes
+  blink: {
+    loop: true,
+    fps: 24,
+    keys: [
+      [10, { bob: 0, eyeLook: [0, 0], blink: 0 }],
+      [1, { blink: 0.45 }],
+      [2, { blink: 1 }],
+      [1, { blink: 0.35 }],
+      [8, { blink: 0, eyeLook: [-0.85, -0.08], head: -0.04 }],
+      [8, { blink: 0, eyeLook: [0.85, -0.08], head: 0.04 }],
+      [6, { blink: 0, eyeLook: [0, -0.75], head: -0.02 }],
+      [1, { blink: 0.55, eyeSmile: 1 }],
+      [9, { blink: 0.96, eyeSmile: 1, bob: -2 }],
+      [2, { blink: 0.3, eyeSmile: 0.5 }],
+      [6, { blink: 0, eyeLook: [0, 0] }],
     ],
   },
 
@@ -176,9 +195,9 @@ export const ACTS = {
     keys: [
       [2, { sy: 0.95, sx: 1.03, bob: 2, reach: 0.3, long: 1.05, head: -0.04, mane: 0.05 }],
       [2, { sy: 1.04, sx: 0.98, bob: -2, reach: 0.8, long: 1.15, head: 0.08, mane: 0.12 }],
-      [3, { sy: 1.02, sx: 0.98, bob: -4, reach: 1.35, long: 1.25, head: 0.16, mane: 0.18, tilt: 2 }],
-      [3, { bob: -3, reach: 1.02, long: 1.18, head: 0.08, mane: 0.14, tilt: 1 }],
-      [3, { bob: -4, reach: 1.38, long: 1.24, head: 0.18, mane: 0.18, tilt: 2.5 }],
+      [3, { sy: 1.02, sx: 0.98, bob: -4, reach: 1.35, long: 1.25, head: 0.16, mane: 0.18, tilt: 2, blink: 0.88, eyeSmile: 1 }],
+      [3, { bob: -3, reach: 1.02, long: 1.18, head: 0.08, mane: 0.14, tilt: 1, blink: 0.82, eyeSmile: 1 }],
+      [3, { bob: -4, reach: 1.38, long: 1.24, head: 0.18, mane: 0.18, tilt: 2.5, blink: 0.88, eyeSmile: 1 }],
       [3, { bob: -3, reach: 1.00, long: 1.18, head: 0.08, mane: 0.14, tilt: 1 }],
       [3, { bob: -4, reach: 1.38, long: 1.24, head: 0.18, mane: 0.18, tilt: 2.5 }],
       [3, { bob: -2, reach: 1.04, long: 1.16, head: 0.10, mane: 0.12, tilt: 1 }],
@@ -196,9 +215,9 @@ export const ACTS = {
     directional: true,
     keys: [
       [1, { head: -0.05, mane: 0.04 }],
-      [1, { head: 0.12, mane: 0.15, tilt: 1, smear: [-12, 4] }],
-      [10, { head: 0.19, mane: 0.14, tilt: 2 }],
-      [6, { head: 0.16, mane: 0.1, tilt: 1.6 }],
+      [1, { head: 0.12, mane: 0.15, tilt: 1, smear: [-12, 4], eyeLook: [0.45, -0.1] }],
+      [10, { head: 0.19, mane: 0.14, tilt: 2, eyeLook: [0.65, -0.15] }],
+      [6, { head: 0.16, mane: 0.1, tilt: 1.6, eyeLook: [0.5, -0.1] }],
       [1, { head: 0.07, tilt: 0.6 }],
     ],
   },
@@ -207,13 +226,13 @@ export const ACTS = {
   look: {
     priority: 1,
     keys: [
-      [1, { head: 0.08, smear: [-8, 0] }],
-      [8, { head: 0.16 }],
-      [1, { head: 0 }],
-      [1, { head: -0.08, smear: [8, 0] }],
-      [8, { head: -0.16 }],
-      [1, { head: -0.05 }],
-      [3, { head: 0 }],
+      [1, { head: 0.08, smear: [-8, 0], eyeLook: [0.75, 0] }],
+      [8, { head: 0.16, eyeLook: [0.9, 0] }],
+      [1, { head: 0, eyeLook: [0, 0] }],
+      [1, { head: -0.08, smear: [8, 0], eyeLook: [-0.75, 0] }],
+      [8, { head: -0.16, eyeLook: [-0.9, 0] }],
+      [1, { head: -0.05, eyeLook: [-0.35, 0] }],
+      [3, { head: 0, eyeLook: [0, 0] }],
     ],
   },
 
@@ -227,13 +246,13 @@ export const ACTS = {
       [3, {}, 'glint'],
       [1, { head: -0.05, bob: 1 }],
       [1, { head: 0.14, mane: 0.12, smear: [-8, 6] }, 'notice'],
-      [6, { head: 0.2, mane: 0.1, hair: 0, bob: 0 }],
-      [6, { head: 0.23, mane: 0.14, hair: 0, bob: 0 }, 'starlight'],
-      [3, { head: 0.23, mane: 0.15, hair: 0, bob: 0, reach: 0.25, long: 1.1 }],
-      [3, { head: 0.24, mane: 0.16, hair: 0, bob: 0, reach: 0.55, long: 1.2 }],
-      [2, { head: 0.24, mane: 0.16, hair: 0, bob: -1, reach: 0.8, long: 1.3 }],
-      [2, { head: 0.25, mane: 0.17, hair: 0, bob: -2, reach: 0.93, long: 1.35 }],
-      [14, { head: 0.25, mane: 0.17, hair: 0, bob: -3, reach: 1, long: 1.38 }],
+      [6, { head: 0.2, mane: 0.1, hair: 0, bob: 0, eyeLook: [0.55, -0.75] }],
+      [6, { head: 0.23, mane: 0.14, hair: 0, bob: 0, eyeLook: [0.65, -0.82] }, 'starlight'],
+      [3, { head: 0.23, mane: 0.15, hair: 0, bob: 0, reach: 0.25, long: 1.1, eyeLook: [0.65, -0.82] }],
+      [3, { head: 0.24, mane: 0.16, hair: 0, bob: 0, reach: 0.55, long: 1.2, eyeLook: [0.68, -0.85] }],
+      [2, { head: 0.24, mane: 0.16, hair: 0, bob: -1, reach: 0.8, long: 1.3, eyeLook: [0.68, -0.85] }],
+      [2, { head: 0.25, mane: 0.17, hair: 0, bob: -2, reach: 0.93, long: 1.35, eyeLook: [0.7, -0.88] }],
+      [14, { head: 0.25, mane: 0.17, hair: 0, bob: -3, reach: 1, long: 1.38, eyeLook: [0.7, -0.88] }],
       [1, { head: 0.27, mane: 0.22, hair: 0, bob: -4, reach: 1.02, long: 1.42 }, 'glimmer'],
       [8, { head: 0.25, mane: 0.18, hair: 0, bob: -3, reach: 1, long: 1.38 }],
       [2, { head: 0.14, mane: 0.1, bob: -2, reach: 0.45, long: 1.15 }],
@@ -306,9 +325,9 @@ export const ACTS = {
       [1, { sy: 1.24, sx: 0.85, bob: -16, arms: 0.55, mane: 0.45, smear: [0, 22], echo: [12, 0] }, 'launch'],
       [2, { sy: 1.1, sx: 0.94, bob: -30, arms: 1.45, mane: 0.85, echo: [20, -4] }, 'peak'],
       [10, { bob: -36, arms: 1.32, mane: 0.78, head: 0.05 }],
-      [2, { bob: -34, arms: 1.18, mane: 0.7, head: -0.08, mouth: 0.88 }, 'laugh'],
-      [2, { bob: -38, arms: 1.36, mane: 0.8, head: 0.08, mouth: 0.48 }],
-      ...rep(4, [[2, { bob: -34, arms: 1.18, mane: 0.7, head: -0.08, mouth: 0.85 }], [2, { bob: -38, arms: 1.36, mane: 0.8, head: 0.08, mouth: 0.42 }]]),
+      [2, { bob: -34, arms: 1.18, mane: 0.7, head: -0.08, mouth: 0.88, blink: 0.94, eyeSmile: 1 }, 'laugh'],
+      [2, { bob: -38, arms: 1.36, mane: 0.8, head: 0.08, mouth: 0.48, blink: 0.94, eyeSmile: 1 }],
+      ...rep(4, [[2, { bob: -34, arms: 1.18, mane: 0.7, head: -0.08, mouth: 0.85, blink: 0.94, eyeSmile: 1 }], [2, { bob: -38, arms: 1.36, mane: 0.8, head: 0.08, mouth: 0.42, blink: 0.94, eyeSmile: 1 }]]),
       [2, { bob: -24, arms: 0.7, mane: 0.45, sy: 1.04 }, 'speak'],
       [2, { bob: -8, arms: 0.15, mane: 0.2, sy: 1.06, sx: 0.96, smear: [0, -12] }],
       [2, { bob: 3, arms: -0.15, mane: -0.06, sy: 0.88, sx: 1.08 }],
@@ -446,9 +465,9 @@ export const ACTS = {
   flinch: {
     priority: 2,
     keys: [
-      [2, { head: 0.22, tilt: 4, sx: 0.92, sy: 1.06, mane: -0.12, bob: 5, smear: [-10, 0], arms: -0.32, mouth: 0.56 }],
-      [5, { head: 0.18, tilt: 3.4, mane: -0.1, bob: 4, arms: -0.22, mouth: 0.34 }],
-      [1, { head: 0.09, tilt: 1.5, bob: 2, arms: -0.08, mouth: 0.12 }],
+      [2, { head: 0.22, tilt: 4, sx: 0.92, sy: 1.06, mane: -0.12, bob: 5, smear: [-10, 0], arms: -0.32, mouth: 0.56, blink: 0.94 }],
+      [5, { head: 0.18, tilt: 3.4, mane: -0.1, bob: 4, arms: -0.22, mouth: 0.34, blink: 0.86 }],
+      [1, { head: 0.09, tilt: 1.5, bob: 2, arms: -0.08, mouth: 0.12, blink: 0.35 }],
     ],
   },
 
@@ -710,9 +729,9 @@ export const ACTS = {
       [2, { kickL: 0.88, kickR: 0.22, armL: 1.15, armR: 0.95, bob: -16, tilt: -46, sy: 1.14, sx: 0.9, smear: [12, -8], mane: 0.45, head: -0.22 }],
       [2, { kickL: 0.45, kickR: 0.82, armL: 0.75, armR: 1.12, bob: -12, tilt: -62, sy: 1.06, sx: 0.96, mane: 0.35, head: -0.26 }],
       // 3. Impact: slams flat onto floor, squashed down
-      [2, { kickL: 0.2, kickR: 0.2, sit: 0.38, arms: -0.45, bob: 8, tilt: -14, sy: 0.72, sx: 1.28, mane: -0.25, smear: [0, 8] }, 'trip_impact'],
+      [2, { kickL: 0.2, kickR: 0.2, sit: 0.38, arms: -0.45, bob: 8, tilt: -14, sy: 0.72, sx: 1.28, mane: -0.25, smear: [0, 8], blink: 0.96 }, 'trip_impact'],
       // 4. Dazed / rubbing head, "ouch" moment
-      [10, { kickL: 0.16, kickR: 0.16, sit: 0.32, arms: -0.38, bob: 6, tilt: -8, sy: 0.82, sx: 1.18, head: 0.2, mane: -0.15 }],
+      [10, { kickL: 0.16, kickR: 0.16, sit: 0.32, arms: -0.38, bob: 6, tilt: -8, sy: 0.82, sx: 1.18, head: 0.2, mane: -0.15, blink: 0.82 }],
       [10, { kickL: 0.1, kickR: 0.1, sit: 0.25, arms: -0.25, bob: 5, tilt: 5, sy: 0.88, sx: 1.12, head: -0.16, mane: 0.05 }],
       // 5. Shake it off, slowly push back up to standing
       [6, { kickL: 0.05, kickR: 0.05, sit: 0.15, arms: -0.1, bob: 3, tilt: 2, sy: 0.95, sx: 1.04, head: 0.05 }],
@@ -763,6 +782,7 @@ export class Player {
       if (pose.tilt !== undefined) out.tilt = pose.tilt * this.dir;
       if (pose.smear) out.smear = [pose.smear[0] * lean, pose.smear[1]];
       if (pose.echo) out.echo = [pose.echo[0] * lean, pose.echo[1]];
+      if (pose.eyeLook) out.eyeLook = [pose.eyeLook[0] * lean, pose.eyeLook[1]];
       if (lean < 0) {
         if (pose.armL !== undefined && pose.armR !== undefined) {
           out.armL = pose.armR;

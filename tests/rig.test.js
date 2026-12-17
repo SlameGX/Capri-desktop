@@ -385,3 +385,162 @@ test('skins & autorig & acting: optional mouth rig persists in custom/rigged mod
     fs.rmSync(srcDir, { recursive: true, force: true });
   }
 });
+
+test('rig: optional eye rigging defaults off, normalizes bounds/eyelid color, includes optional joints, and mirrors cleanly', async () => {
+  const { defaultAngleRig, jointsForAngle, mirrorAngleRig, normalizeAngleRig } = await import('../src/renderer/js/rig.js');
+
+  const defFront = defaultAngleRig('front');
+  assert.equal(defFront.eyesEnabled, false);
+  assert.ok(defFront.eyeL.x < defFront.eyeR.x, 'front eyeL should sit left of eyeR');
+  assert.ok(defFront.eyeL.y < defFront.mouth.y, 'eyes should sit above mouth');
+
+  // Backwards-compatible default jointsForAngle excludes eyes
+  assert.equal(jointsForAngle('front').some((d) => d.key === 'eyeL' || d.key === 'eyeR'), false);
+
+  const frontWithEyes = jointsForAngle('front', { includeEyes: true }).map((d) => d.key);
+  assert.equal(frontWithEyes.length, 16);
+  assert.equal(frontWithEyes[1], 'eyeL');
+  assert.equal(frontWithEyes[2], 'eyeR');
+
+  const frontWithBoth = jointsForAngle('front', { includeEyes: true, includeMouth: true }).map((d) => d.key);
+  assert.equal(frontWithBoth.length, 17);
+  assert.deepEqual(frontWithBoth.slice(1, 4), ['eyeL', 'eyeR', 'mouth']);
+
+  const leftWithEyes = jointsForAngle('left', { includeEyes: true }).map((d) => d.key);
+  assert.equal(leftWithEyes.length, 9);
+  assert.equal(leftWithEyes[1], 'eyeL');
+
+  const rightWithEyes = jointsForAngle('right', { includeEyes: true }).map((d) => d.key);
+  assert.equal(rightWithEyes.length, 9);
+  assert.equal(rightWithEyes[1], 'eyeR');
+
+  // Normalization clamps eye size & validates eyelid hex color
+  const norm = normalizeAngleRig({
+    eyesEnabled: true,
+    eyeL: { x: 0.44, y: 0.16 },
+    eyeR: { x: 0.56, y: 0.17 },
+    eyeWidth: 0.99,
+    eyeHeight: 0.001,
+    eyelidColor: 'FBE0CC',
+  }, 'front');
+  assert.equal(norm.eyesEnabled, true);
+  assert.equal(norm.eyeL.x, 0.44);
+  assert.equal(norm.eyeR.x, 0.56);
+  assert.equal(norm.eyeWidth, 0.22);
+  assert.equal(norm.eyeHeight, 0.008);
+  assert.equal(norm.eyelidColor, '#fbe0cc');
+
+  // Invalid eyelid color falls back to default warm skin tone
+  const badCol = normalizeAngleRig({ eyesEnabled: true, eyelidColor: 'nope' }, 'front');
+  assert.equal(badCol.eyelidColor, '#f6d7c3');
+
+  // Mirroring left -> right flips & swaps eyeL <-> eyeR and preserves settings
+  const leftSide = normalizeAngleRig({
+    eyesEnabled: true,
+    eyeL: { x: 0.45, y: 0.152 },
+    eyeR: { x: 0.45, y: 0.152 },
+    eyeWidth: 0.042,
+    eyeHeight: 0.02,
+    eyelidColor: '#fcdcc6',
+  }, 'left');
+  const mirrored = mirrorAngleRig(leftSide, 'right');
+  assert.equal(mirrored.eyesEnabled, true);
+  assert.ok(Math.abs(mirrored.eyeR.x - 0.55) < 1e-6);
+  assert.ok(Math.abs(mirrored.eyeL.x - 0.55) < 1e-6);
+  assert.equal(mirrored.eyeR.y, 0.152);
+  assert.equal(mirrored.eyeWidth, 0.042);
+  assert.equal(mirrored.eyeHeight, 0.02);
+  assert.equal(mirrored.eyelidColor, '#fcdcc6');
+});
+
+test('skins & autorig & pose-ai & acting: eye rig persists, autorig/AI estimate eyes, Miyori enables eyes, and acting drives blink/gaze', async () => {
+  const { detectRigFromRgba } = await import('../src/renderer/js/autorig.js');
+  const { ACTS, NEUTRAL, Player } = await import('../src/renderer/js/acting.js');
+
+  // Acting neutral defaults + blink/sleep acts + directional eyeLook mirroring
+  assert.equal(NEUTRAL.blink, 0);
+  assert.deepEqual(NEUTRAL.eyeLook, [0, 0]);
+  assert.equal(NEUTRAL.eyeSmile, 0);
+  assert.ok(ACTS.blink.keys.some(([, pose]) => (pose.blink || 0) >= 0.9), 'blink act should close eyes');
+  assert.ok(ACTS.blink.keys.some(([, pose]) => (pose.eyeSmile || 0) >= 0.9), 'blink act should showcase happy eyes');
+  assert.ok(ACTS.sleep.keys.some(([, pose]) => (pose.blink || 0) >= 0.9), 'sleep act should close eyes');
+
+  const curiousLeft = new Player('curious', { dir: -1 });
+  const resolvedLeft = curiousLeft.resolve({ eyeLook: [0.65, -0.15] }, 1);
+  assert.equal(resolvedLeft.eyeLook[0], -0.65);
+  assert.equal(resolvedLeft.eyeLook[1], -0.15);
+
+  // Built-in Miyori default skin ships with calibrated eye rigging across all 3 angles
+  const miyori = skins.getSkin('miyori-default');
+  assert.equal(miyori.rig.front.eyesEnabled, true);
+  assert.equal(miyori.rig.left.eyesEnabled, true);
+  assert.equal(miyori.rig.right.eyesEnabled, true);
+  assert.ok(miyori.rig.front.eyeL.x < 0.5 && miyori.rig.front.eyeR.x > 0.5);
+
+  // Auto-rig keeps eyesEnabled false while estimating eyeL & eyeR above mouth
+  const w = 120;
+  const h = 210;
+  const rgba = new Uint8Array(w * h * 4);
+  drawRect(rgba, w, h, 44, 15, 76, 55);
+  drawRect(rgba, w, h, 55, 56, 65, 66);
+  drawRect(rgba, w, h, 42, 67, 78, 195);
+  const autoRig = detectRigFromRgba(rgba, w, h, 'front');
+  assert.equal(autoRig.eyesEnabled, false);
+  assert.ok(autoRig.eyeL.x < autoRig.eyeR.x);
+  assert.ok(autoRig.eyeL.y < autoRig.mouth.y);
+
+  // AI pose parser accepts optional eyeL/eyeR without forcing eyesEnabled on
+  const aiRig = poseAi.parsePoseJson(
+    '{"face":{"x":0.5,"y":0.21},"eyeL":{"x":0.45,"y":0.20},"eyeR":{"x":0.55,"y":0.20},"neck":{"x":0.5,"y":0.31}}',
+    'front',
+  );
+  assert.equal(aiRig.eyesEnabled, false);
+  assert.equal(aiRig.eyeL.x, 0.45);
+  assert.equal(aiRig.eyeR.x, 0.55);
+
+  // Persists optional eye rig even in custom (Esnek Salınım) mode
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'capri-eye-test-'));
+  const srcDir = fs.mkdtempSync(path.join(os.tmpdir(), 'capri-eye-src-'));
+  try {
+    const dummyPng = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13]);
+    const spriteSrc = path.join(srcDir, 'char.png');
+    fs.writeFileSync(spriteSrc, dummyPng);
+
+    const created = skins.importCustomSkin({
+      name: 'Eye Custom Hero',
+      rigMode: 'custom',
+      spritePath: spriteSrc,
+      rig: {
+        front: {
+          eyesEnabled: true,
+          eyeL: { x: 0.455, y: 0.155 },
+          eyeR: { x: 0.545, y: 0.155 },
+          eyeWidth: 0.052,
+          eyeHeight: 0.02,
+          eyelidColor: '#fbe0cc',
+        },
+      },
+    }, { userDir: dir });
+
+    assert.equal(created.rigMode, 'custom');
+    assert.equal(created.rig?.front?.eyesEnabled, true);
+    assert.equal(created.rig.front.eyeL.x, 0.455);
+    assert.equal(created.rig.front.eyeR.x, 0.545);
+    assert.equal(created.rig.front.eyeWidth, 0.052);
+    assert.equal(created.rig.front.eyeHeight, 0.02);
+    assert.equal(created.rig.front.eyelidColor, '#fbe0cc');
+
+    const updated = skins.updateCustomSkin(created.id, {
+      rig: {
+        front: {
+          ...created.rig.front,
+          eyesEnabled: false,
+        },
+      },
+    }, { userDir: dir });
+    assert.equal(updated.rig?.front?.eyesEnabled, false);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+    fs.rmSync(srcDir, { recursive: true, force: true });
+  }
+});

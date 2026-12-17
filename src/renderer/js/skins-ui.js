@@ -1,12 +1,17 @@
 // Character & Skin Studio renderer controller.
 import {
+  DEFAULT_EYELID_COLOR,
   DEFAULT_MOUTH_COLOR,
+  EYE_L_JOINT_DEF,
+  EYE_R_JOINT_DEF,
   MOUTH_JOINT_DEF,
   defaultAngleRig,
+  defaultEyesFor,
   defaultMouthFor,
   jointsForAngle,
   mirrorAngleRig,
   normalizeAngleRig,
+  normalizeEyelidColor,
   normalizeMouthColor,
   normalizeRig,
 } from './rig.js';
@@ -52,6 +57,7 @@ let previewWebglMirrored = false;
 let previewRenderer = null;
 let previewPlayer = null;
 let previewRaf = 0;
+let previewPointerLook = null;
 
 const $ = (sel) => document.querySelector(sel);
 const $$ = (sel) => [...document.querySelectorAll(sel)];
@@ -144,7 +150,7 @@ function setEditorStep(step) {
       if (!pinsEnabled && activeTestAnim === 'stop') {
         pinsEnabled = true;
       }
-    } else if (mode === 'custom' && rigData[activeRigAngle()]?.mouthEnabled && previewAngle === 'all') {
+    } else if (mode === 'custom' && (rigData[activeRigAngle()]?.mouthEnabled || rigData[activeRigAngle()]?.eyesEnabled) && previewAngle === 'all') {
       setAngleTab('front');
     }
   }
@@ -582,21 +588,137 @@ function canShowRigOverlay() {
   if (!layer.directUrl && !layer.mirrorUrl) return false;
   const mode = $('#f-rig')?.value || 'custom';
   if (mode === 'rigged') return pinsEnabled;
-  if (mode === 'custom') return Boolean(rigData[activeRigAngle()]?.mouthEnabled);
+  if (mode === 'custom') {
+    const ar = rigData[activeRigAngle()];
+    return Boolean(ar?.mouthEnabled || ar?.eyesEnabled);
+  }
   return false;
 }
 
 function activeJointDefs(angle = activeRigAngle()) {
   const mode = $('#f-rig')?.value || 'custom';
-  const mouthOn = Boolean(rigData[angle]?.mouthEnabled);
+  const ar = rigData[angle];
+  const mouthOn = Boolean(ar?.mouthEnabled);
+  const eyesOn = Boolean(ar?.eyesEnabled);
   if (mode !== 'rigged') {
-    return mouthOn ? [{ ...MOUTH_JOINT_DEF }] : [];
+    const out = [];
+    if (eyesOn) {
+      if (angle === 'left') out.push({ ...EYE_L_JOINT_DEF, label: EYE_L_JOINT_DEF.sideLabel });
+      else if (angle === 'right') out.push({ ...EYE_R_JOINT_DEF, label: EYE_R_JOINT_DEF.sideLabel });
+      else out.push({ ...EYE_L_JOINT_DEF }, { ...EYE_R_JOINT_DEF });
+    }
+    if (mouthOn) out.push({ ...MOUTH_JOINT_DEF });
+    return out;
   }
-  const defs = jointsForAngle(angle, { includeMouth: mouthOn });
+  const defs = jointsForAngle(angle, { includeMouth: mouthOn, includeEyes: eyesOn });
   if (!isSideAngle(angle)) return defs;
   if (sideWizardStep === 'arms') return defs.filter((d) => SIDE_ARM_KEYS.has(d.key));
   if (sideWizardStep === 'body') return defs.filter((d) => !SIDE_ARM_KEYS.has(d.key));
   return defs;
+}
+
+function sampleEyelidColorFromSprite(angle = activeRigAngle()) {
+  const candidates = [$('#preview-sprite'), $(`#preview-trio-${angle}`)];
+  const img = candidates.find((el) => el && el.src && el.complete && el.naturalWidth > 0);
+  const rig = rigData[angle];
+  if (!img || !rig) return null;
+  const eyePt = angle === 'right' ? (rig.eyeR || rig.eyeL) : (rig.eyeL || rig.eyeR);
+  if (!eyePt) return null;
+  try {
+    const w = Math.min(256, img.naturalWidth);
+    const h = Math.min(256, img.naturalHeight);
+    const c = document.createElement('canvas');
+    c.width = w;
+    c.height = h;
+    const ctx = c.getContext('2d', { willReadFrequently: true });
+    ctx.drawImage(img, 0, 0, w, h);
+    const { data } = ctx.getImageData(0, 0, w, h);
+    // Sample cheek skin directly below the eye opening (avoids bangs above eye)
+    const sampleY = Math.min(h - 2, Math.max(1, Math.round((eyePt.y + (rig.eyeHeight || 0.022) * 0.95) * h)));
+    const sampleX = Math.min(w - 2, Math.max(1, Math.round(eyePt.x * w)));
+    let rSum = 0;
+    let gSum = 0;
+    let bSum = 0;
+    let count = 0;
+    for (let dy = -1; dy <= 2; dy++) {
+      for (let dx = -2; dx <= 2; dx++) {
+        const px = Math.min(w - 1, Math.max(0, sampleX + dx));
+        const py = Math.min(h - 1, Math.max(0, sampleY + dy));
+        const idx = (py * w + px) * 4;
+        const a = data[idx + 3];
+        if (a < 200) continue;
+        rSum += data[idx];
+        gSum += data[idx + 1];
+        bSum += data[idx + 2];
+        count++;
+      }
+    }
+    if (!count) return null;
+    const hex = '#' + [rSum, gSum, bSum]
+      .map((s) => Math.max(0, Math.min(255, Math.round(s / count))).toString(16).padStart(2, '0'))
+      .join('');
+    return normalizeEyelidColor(hex, DEFAULT_EYELID_COLOR);
+  } catch {
+    return null;
+  }
+}
+
+function syncEyeRigUI() {
+  const card = $('#eye-rig-card');
+  if (!card) return;
+  const mode = $('#f-rig')?.value || 'custom';
+  const supported = mode === 'custom' || mode === 'rigged';
+  card.hidden = !supported;
+  if (!supported) return;
+
+  const angle = activeRigAngle();
+  const angleLabel = angle === 'left' ? 'Sol' : angle === 'right' ? 'Sağ' : 'Ön';
+  const angleBadge = $('#eye-rig-angle-badge');
+  if (angleBadge) angleBadge.textContent = angleLabel;
+
+  const rig = rigData[angle];
+  const enabled = Boolean(rig?.eyesEnabled);
+  card.classList.toggle('is-enabled', enabled);
+
+  const checkbox = $('#f-eyes-enabled');
+  if (checkbox) checkbox.checked = enabled;
+
+  const controls = $('#eye-rig-controls');
+  if (controls) controls.hidden = !enabled;
+
+  const hint = $('#eye-rig-hint');
+  if (hint) {
+    hint.textContent = enabled
+      ? (angle === 'front'
+        ? `${angleLabel} açıda mavi göz pinlerini göz bebeklerinin ortasına sürükle. Testte imleci gezdirerek bakış takibini gör.`
+        : `${angleLabel} açıda mavi göz pinini görünen gözün ortasına sürükle. İstersen ok tuşlarıyla ince ayar yap.`)
+      : 'Kapalı. İstersen açıp göz pinlerini yerleştirerek doğal göz kırpma ve imleç takibi ekleyebilirsin.';
+  }
+
+  const ew = rig?.eyeWidth ?? (angle === 'front' ? 0.064 : 0.048);
+  const eh = rig?.eyeHeight ?? (angle === 'front' ? 0.024 : 0.022);
+  const ec = normalizeEyelidColor(rig?.eyelidColor, DEFAULT_EYELID_COLOR);
+
+  const wInput = $('#f-eye-width');
+  const hInput = $('#f-eye-height');
+  const cInput = $('#f-eyelid-color');
+  if (wInput) wInput.value = ew.toFixed(3);
+  if ($('#v-eye-width')) $('#v-eye-width').textContent = ew.toFixed(3);
+  if (hInput) hInput.value = eh.toFixed(3);
+  if ($('#v-eye-height')) $('#v-eye-height').textContent = eh.toFixed(3);
+  if (cInput) cInput.value = ec;
+
+  for (const sw of $$('.swatch[data-eyelid-color]')) {
+    sw.classList.toggle('is-active', (sw.dataset.eyelidColor || '').toLowerCase() === ec.toLowerCase());
+  }
+
+  const testBtn = $('#btn-eye-test');
+  if (testBtn) {
+    const blinking = activeTestAnim === 'blink';
+    testBtn.textContent = blinking ? 'Testi Durdur' : 'Gözleri Test Et';
+    testBtn.classList.toggle('is-toggled', blinking);
+    testBtn.disabled = !previewSprites.front && !previewSprites.left && !previewSprites.right;
+  }
 }
 
 function syncMouthRigUI() {
@@ -675,6 +797,7 @@ function syncRigModeUI(mode) {
   if (panel) panel.hidden = mode !== 'rigged';
   const legacy = $('#legacy-rig-details');
   if (legacy && (mode === 'classic' || mode === 'capri')) legacy.open = true;
+  syncEyeRigUI();
   syncMouthRigUI();
 }
 
@@ -774,6 +897,7 @@ function setAngleTab(angle) {
 }
 
 const SIDE_PAIR_MAP = {
+  eyeL: 'eyeR', eyeR: 'eyeL',
   shoulderL: 'shoulderR', shoulderR: 'shoulderL',
   elbowL: 'elbowR', elbowR: 'elbowL',
   handL: 'handR', handR: 'handL',
@@ -853,6 +977,7 @@ function renderRigOverlay() {
 
   const angle = activeRigAngle();
   tposeBtn?.classList.toggle('is-toggled', Boolean(rigData[angle]?.tPose));
+  syncEyeRigUI();
   syncMouthRigUI();
 
   if (!canShowPins) return;
@@ -862,7 +987,7 @@ function renderRigOverlay() {
   if (tposeCheck) tposeCheck.checked = Boolean(rig.tPose);
   tposeBtn?.classList.toggle('is-toggled', Boolean(rig.tPose));
   if (isRigged) buildPinChips(angle);
-  else selectedJointKey = 'mouth';
+  else syncSelectedJointForAngle(angle);
   const defs = activeJointDefs(angle);
   const shR = rig.shoulderRadius ?? rig.armRadius ?? 0.10;
   const elR = rig.elbowRadius ?? rig.armRadius ?? 0.09;
@@ -977,6 +1102,45 @@ function renderRigOverlay() {
     }
   }
 
+  // Optional eye rig zone ellipses & closed-lid preview arcs
+  if (rig.eyesEnabled) {
+    const eyeKeys = defs.filter((d) => d.key === 'eyeL' || d.key === 'eyeR');
+    const erx = (rig.eyeWidth * 0.5) * vw;
+    const ery = (rig.eyeHeight * 0.5) * vh;
+    const lidHex = normalizeEyelidColor(rig.eyelidColor, DEFAULT_EYELID_COLOR);
+    for (const def of eyeKeys) {
+      const pt = rig[def.key];
+      if (!pt) continue;
+      const ecx = pt.x * vw;
+      const ecy = pt.y * vh;
+      svg.append(svgEl('ellipse', {
+        cx: ecx.toFixed(2),
+        cy: ecy.toFixed(2),
+        rx: Math.max(0.7, erx).toFixed(2),
+        ry: Math.max(0.5, ery).toFixed(2),
+        fill: lidHex,
+        'fill-opacity': '0.32',
+        stroke: def.color,
+        'stroke-width': (0.62 * zScale).toFixed(2),
+        'stroke-dasharray': `${(1.3 * zScale).toFixed(2)} ${(1.0 * zScale).toFixed(2)}`,
+        'pointer-events': 'none',
+      }));
+      // Subtle curved closed-eyelash preview line inside the eye zone
+      const lx0 = (ecx - erx * 0.92).toFixed(2);
+      const lx1 = (ecx + erx * 0.92).toFixed(2);
+      const lyEdge = (ecy + ery * 0.28).toFixed(2);
+      const lyCtrl = (ecy + ery * 0.62).toFixed(2);
+      svg.append(svgEl('path', {
+        d: `M ${lx0} ${lyEdge} Q ${ecx.toFixed(2)} ${lyCtrl} ${lx1} ${lyEdge}`,
+        fill: 'none',
+        stroke: '#7dd3fc',
+        'stroke-width': (0.55 * zScale).toFixed(2),
+        opacity: '0.88',
+        'pointer-events': 'none',
+      }));
+    }
+  }
+
   // Optional mouth rig zone ellipse preview
   if (rig.mouthEnabled && rig.mouth && defs.some((d) => d.key === 'mouth')) {
     const mcx = rig.mouth.x * vw;
@@ -1064,14 +1228,15 @@ function applyJointCoord(angle, key, nx, ny) {
     rig[key].y = cy;
   }
   rig.profile = angle === 'front' ? 'front' : 'side';
-  if (key !== 'mouth' && (angle === 'left' || angle === 'right')) {
+  const isFaceOptional = key === 'mouth' || key === 'eyeL' || key === 'eyeR';
+  if (!isFaceOptional && (angle === 'left' || angle === 'right')) {
     const shPt = angle === 'left' ? rig.shoulderL : rig.shoulderR;
     const haPt = angle === 'left' ? rig.handL : rig.handR;
     const dx = angle === 'left' ? (shPt.x - haPt.x) : (haPt.x - shPt.x);
     const dy = haPt.y - shPt.y;
     if (Math.hypot(dx, dy) > 0.12 && Math.atan2(dy, dx) < 0.48) rig.tPose = true;
   }
-  if (key !== 'mouth' && $('#f-rig').value === 'custom') syncRigModeUI('rigged');
+  if (!isFaceOptional && $('#f-rig').value === 'custom') syncRigModeUI('rigged');
   renderRigOverlay();
 }
 
@@ -1099,6 +1264,8 @@ function stopRigTest() {
     wrap.hidden = true;
     wrap.style.transform = '';
   }
+  previewPointerLook = null;
+  syncEyeRigUI();
   syncMouthRigUI();
 }
 
@@ -1196,6 +1363,7 @@ async function startRigTest(anim) {
   }
   previewRenderer.setAngle(effectiveAngle);
   updateStageHud();
+  syncEyeRigUI();
   syncMouthRigUI();
   applyZoomTransform();
 
@@ -1218,6 +1386,24 @@ async function startRigTest(anim) {
           (0.18 + 0.72 * Math.abs(Math.sin(now * 0.0135))) * (0.55 + 0.45 * Math.sin(now * 0.0048) > 0.2 ? 1 : 0.12),
         )
       : (pose.mouth || 0);
+    // Natural periodic blink during non-blink previews + live cursor gaze tracking on stage
+    let previewBlink = pose.blink || 0;
+    if (anim !== 'blink' && previewBlink < 0.01) {
+      const cycle = now % 3400;
+      if (cycle < 150) {
+        const t = cycle / 150;
+        previewBlink = t < 0.45 ? t / 0.45 : (t < 0.58 ? 1 : Math.max(0, 1 - (t - 0.58) / 0.42));
+      }
+    }
+    const poseLook = Array.isArray(pose.eyeLook) ? pose.eyeLook : [0, 0];
+    const hasPoseLook = Math.abs(poseLook[0]) > 0.01 || Math.abs(poseLook[1]) > 0.01;
+    let previewLook = hasPoseLook ? poseLook : (previewPointerLook || [0, 0]);
+    if (previewPointerLook && anim === 'blink') {
+      previewLook = previewPointerLook;
+    }
+    if (isMirroredFallback) {
+      previewLook = [-previewLook[0], previewLook[1]];
+    }
     previewRenderer.draw({
       seed: (now * 0.01) % 100,
       boil: 0.35,
@@ -1232,6 +1418,9 @@ async function startRigTest(anim) {
       kickL: pose.kickL,
       kickR: pose.kickR,
       mouth: talkWave,
+      blink: previewBlink,
+      eyeLook: previewLook,
+      eyeSmile: pose.eyeSmile || 0,
       smear: pose.smear || [0, 0],
       echo: pose.echo || [0, 0],
       glitch: 0,
@@ -1346,6 +1535,12 @@ function mergeBodyJoints(angle, detected) {
     mouthWidth: cur.mouthWidth,
     mouthHeight: cur.mouthHeight,
     mouthColor: cur.mouthColor,
+    ...(detected.eyeL ? { eyeL: detected.eyeL } : {}),
+    ...(detected.eyeR ? { eyeR: detected.eyeR } : {}),
+    eyesEnabled: Boolean(cur.eyesEnabled),
+    eyeWidth: cur.eyeWidth,
+    eyeHeight: cur.eyeHeight,
+    eyelidColor: cur.eyelidColor,
     hipY: detected.hipY,
     legSplitX: detected.legSplitX,
     kneeL: detected.kneeL,
@@ -1355,7 +1550,7 @@ function mergeBodyJoints(angle, detected) {
   }, angle);
 }
 
-function preserveMouthSettings(prev, detected, angle) {
+function preserveFaceSettings(prev, detected, angle) {
   if (!prev) return normalizeAngleRig(detected, angle);
   return normalizeAngleRig({
     ...detected,
@@ -1363,6 +1558,10 @@ function preserveMouthSettings(prev, detected, angle) {
     mouthWidth: prev.mouthWidth,
     mouthHeight: prev.mouthHeight,
     mouthColor: prev.mouthColor,
+    eyesEnabled: Boolean(prev.eyesEnabled),
+    eyeWidth: prev.eyeWidth,
+    eyeHeight: prev.eyeHeight,
+    eyelidColor: prev.eyelidColor,
   }, angle);
 }
 
@@ -1397,7 +1596,7 @@ async function runAutoRigSilhouette() {
 
   for (const angle of targets) {
     const img = await loadImg(previewSprites[angle]);
-    rigData[angle] = preserveMouthSettings(rigData[angle], detectRigFromImage(img, angle), angle);
+    rigData[angle] = preserveFaceSettings(rigData[angle], detectRigFromImage(img, angle), angle);
   }
   syncRigModeUI('rigged');
   if (previewAngle === 'all') setAngleTab('front');
@@ -1460,7 +1659,7 @@ async function runAutoRigAI() {
         setRigStatus(res?.error || 'AI Pose Tespiti başarısız.', true);
         return;
       }
-      rigData[angle] = preserveMouthSettings(rigData[angle], res.rig, angle);
+      rigData[angle] = preserveFaceSettings(rigData[angle], res.rig, angle);
       lastMeta = res.provider || 'AI';
     }
     syncRigModeUI('rigged');
@@ -1581,6 +1780,7 @@ function updateCreatorPreview() {
 
   updateSlotThumbs(filterCss);
   updateSideWizardUI();
+  syncEyeRigUI();
   syncMouthRigUI();
   updateReadiness();
 
@@ -2012,10 +2212,25 @@ async function bindEvents() {
   });
 
   previewStage?.addEventListener('pointermove', (e) => {
+    if (activeTestAnim !== 'stop') {
+      const rect = previewStage.getBoundingClientRect();
+      if (rect.width > 0 && rect.height > 0) {
+        const nx = ((e.clientX - rect.left) / rect.width - 0.5) * 2.2;
+        const ny = ((e.clientY - rect.top) / rect.height - 0.34) * 2.2;
+        previewPointerLook = [
+          Math.max(-1, Math.min(1, nx)),
+          Math.max(-1, Math.min(1, ny)),
+        ];
+      }
+    }
     if (!activePan) return;
     previewPanX = activePan.origX + (e.clientX - activePan.startX);
     previewPanY = activePan.origY + (e.clientY - activePan.startY);
     applyZoomTransform();
+  });
+
+  previewStage?.addEventListener('pointerleave', () => {
+    previewPointerLook = null;
   });
 
   const endPan = () => {
@@ -2132,6 +2347,107 @@ async function bindEvents() {
       renderRigOverlay();
     });
   }
+
+  // Optional Eye Rig controls
+  $('#f-eyes-enabled')?.addEventListener('change', (e) => {
+    const enabled = Boolean(e.target.checked);
+    if (enabled && previewAngle === 'all' && previewSprites.front) {
+      setAngleTab('front');
+    }
+    const angle = activeRigAngle();
+    const rig = ensureAngleRig(angle);
+    rig.eyesEnabled = enabled;
+    if (enabled) {
+      if (!rig.eyeL || !rig.eyeR) {
+        const defEyes = defaultEyesFor(angle, rig.face, rig.neck);
+        rig.eyeL = rig.eyeL || defEyes.eyeL;
+        rig.eyeR = rig.eyeR || defEyes.eyeR;
+      }
+      if (rig.eyelidColor === DEFAULT_EYELID_COLOR) {
+        const sampled = sampleEyelidColorFromSprite(angle);
+        if (sampled) rig.eyelidColor = sampled;
+      }
+      if (isSideAngle(angle) && sideWizardStep === 'arms') sideWizardStep = 'body';
+      if ($('#f-rig').value === 'rigged') pinsEnabled = true;
+      selectedJointKey = angle === 'right' ? 'eyeR' : 'eyeL';
+      stopRigTest();
+      setRigStatus('Göz rigi açıldı. Mavi göz pinlerini göz bebeklerine sürükleyip "Göz Kırp" ile test edebilirsin.');
+    } else {
+      if (selectedJointKey === 'eyeL' || selectedJointKey === 'eyeR') selectedJointKey = 'neck';
+      if (activeTestAnim === 'blink') stopRigTest();
+      setRigStatus('Göz rigi kapatıldı.');
+    }
+    updateCreatorPreview();
+  });
+
+  const syncLiveEyePreview = () => {
+    syncEyeRigUI();
+    if (activeTestAnim !== 'stop' && previewRenderer) {
+      previewRenderer.skinConfig.rig = normalizeRig(serializeRigPayload());
+      previewRenderer.applyEyeUniforms();
+    } else {
+      renderRigOverlay();
+    }
+  };
+
+  $('#f-eye-width')?.addEventListener('input', (e) => {
+    const rig = ensureAngleRig(activeRigAngle());
+    const val = Number(e.target.value) || 0.064;
+    rig.eyeWidth = val;
+    if ($('#v-eye-width')) $('#v-eye-width').textContent = val.toFixed(3);
+    syncLiveEyePreview();
+  });
+
+  $('#f-eye-height')?.addEventListener('input', (e) => {
+    const rig = ensureAngleRig(activeRigAngle());
+    const val = Number(e.target.value) || 0.024;
+    rig.eyeHeight = val;
+    if ($('#v-eye-height')) $('#v-eye-height').textContent = val.toFixed(3);
+    syncLiveEyePreview();
+  });
+
+  const applyEyelidColor = (hex) => {
+    const rig = ensureAngleRig(activeRigAngle());
+    rig.eyelidColor = normalizeEyelidColor(hex, DEFAULT_EYELID_COLOR);
+    syncLiveEyePreview();
+  };
+  for (const sw of $$('.swatch[data-eyelid-color]')) {
+    sw.addEventListener('click', () => applyEyelidColor(sw.dataset.eyelidColor));
+  }
+  $('#f-eyelid-color')?.addEventListener('input', (e) => applyEyelidColor(e.target.value));
+  $('#f-eyelid-color')?.addEventListener('change', (e) => applyEyelidColor(e.target.value));
+
+  $('#btn-eye-sample')?.addEventListener('click', () => {
+    const angle = activeRigAngle();
+    const sampled = sampleEyelidColorFromSprite(angle);
+    if (!sampled) {
+      setRigStatus('Ten rengi örneklemek için önce statik görünümde görselin yüklenmesini bekle.', true);
+      return;
+    }
+    applyEyelidColor(sampled);
+    setRigStatus(`Göz kapağı rengi yanaktan alındı (${sampled}).`);
+  });
+
+  $('#btn-eye-test')?.addEventListener('click', () => {
+    if (activeTestAnim === 'blink') {
+      stopRigTest();
+      updateCreatorPreview();
+    } else {
+      startRigTest('blink');
+    }
+  });
+
+  $('#btn-eye-center')?.addEventListener('click', () => {
+    const angle = activeRigAngle();
+    const rig = ensureAngleRig(angle);
+    const defEyes = defaultEyesFor(angle, rig.face, rig.neck);
+    rig.eyeL = defEyes.eyeL;
+    rig.eyeR = defEyes.eyeR;
+    selectedJointKey = angle === 'right' ? 'eyeR' : 'eyeL';
+    stopRigTest();
+    updateCreatorPreview();
+    setRigStatus('Göz pinleri yüzün hizasına sıfırlandı.');
+  });
 
   // Optional Mouth Rig controls
   $('#f-mouth-enabled')?.addEventListener('change', (e) => {

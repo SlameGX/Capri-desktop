@@ -104,6 +104,7 @@
                 <button class="rig-test-btn" data-anim="curious" type="button">Kafa Eğ</button>
                 <button class="rig-test-btn" data-anim="hop" type="button">Zıpla</button>
                 <button class="rig-test-btn" data-anim="talk" type="button">Konuş</button>
+                <button class="rig-test-btn" data-anim="blink" type="button">Göz Kırp</button>
               </div>
             </div>
 
@@ -354,6 +355,53 @@
                       </div>
                     </div>
                   </details>
+                </div>
+
+                <!-- Optional Eye Rigging (works in both Esnek Salınım & İskelet Rig) -->
+                <div id="eye-rig-card" class="eye-rig-card">
+                  <div class="eye-rig-card__head">
+                    <div class="eye-rig-card__title">
+                      <strong>Göz Rigi</strong>
+                      <span class="badge">Opsiyonel</span>
+                      <span id="eye-rig-angle-badge" class="badge badge--eye-angle">Ön</span>
+                    </div>
+                    <label class="toggle-switch toggle-switch--eye" title="Bu açı için opsiyonel göz kırpma ve bakış takibini aç/kapat">
+                      <input id="f-eyes-enabled" type="checkbox">
+                      <span class="toggle-switch__track"></span>
+                    </label>
+                  </div>
+                  <p id="eye-rig-hint" class="eye-rig-card__hint">
+                    Kapalı. İstersen açıp göz pinlerini yerleştirerek doğal göz kırpma ve imleç takibi ekleyebilirsin.
+                  </p>
+                  <div id="eye-rig-controls" class="eye-rig-controls" hidden>
+                    <div class="eye-rig-sliders">
+                      <label class="slider">
+                        <span class="slider__head"><span>Göz Genişliği</span><b id="v-eye-width">0.064</b></span>
+                        <input id="f-eye-width" type="range" min="0.015" max="0.22" step="0.004" value="0.064">
+                      </label>
+                      <label class="slider">
+                        <span class="slider__head"><span>Göz Yüksekliği</span><b id="v-eye-height">0.024</b></span>
+                        <input id="f-eye-height" type="range" min="0.008" max="0.14" step="0.003" value="0.024">
+                      </label>
+                    </div>
+                    <div class="eye-color-row">
+                      <span class="field__label">Göz Kapağı Rengi</span>
+                      <div class="eye-swatches">
+                        <button class="swatch swatch--sm" type="button" data-eyelid-color="#fbe0cc" style="--sw:#fbe0cc" title="Açık Ten"></button>
+                        <button class="swatch swatch--sm" type="button" data-eyelid-color="#f0c4a8" style="--sw:#f0c4a8" title="Buğday Ten"></button>
+                        <button class="swatch swatch--sm" type="button" data-eyelid-color="#d99d7a" style="--sw:#d99d7a" title="Sıcak Bronz"></button>
+                        <button class="swatch swatch--sm" type="button" data-eyelid-color="#9b6647" style="--sw:#9b6647" title="Koyu Ten"></button>
+                        <label class="swatch-custom swatch-custom--sm" title="Özel göz kapağı rengi seç">
+                          <input id="f-eyelid-color" type="color" value="#f6d7c3">
+                        </label>
+                        <button id="btn-eye-sample" class="btn btn--ghost btn--xs" type="button" title="Gözün altındaki yanak teninden rengi otomatik al">Ten Al</button>
+                      </div>
+                    </div>
+                    <div class="eye-rig-actions">
+                      <button id="btn-eye-test" class="btn btn--small" type="button">Gözleri Test Et</button>
+                      <button id="btn-eye-center" class="btn btn--ghost btn--small" type="button" title="Göz pinlerini yüzün hizasına sıfırla">Yüze Hizala</button>
+                    </div>
+                  </div>
                 </div>
 
                 <!-- Optional Mouth Rigging (works in both Esnek Salınım & İskelet Rig) -->

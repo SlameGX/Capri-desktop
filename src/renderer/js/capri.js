@@ -267,7 +267,7 @@ export class Capri {
 
     this.p = {
       seed: 0, boil: 0.9, hair: 0, head: 0, mane: 0, armL: 0, armR: 0, longL: 1, longR: 1, sit: 0, kickL: 0, kickR: 0,
-      mouth: 0,
+      mouth: 0, blink: 0, eyeLook: [0, 0], eyeSmile: 0,
       smear: [0, 0], echo: [0, 0],
       glitch: 0, glitchSeed: 0, split: 0, collapse: 0, dissolve: 0, sparkle: 1, grade: 1,
       sil: INK, silAmount: 0, misreg: [-2.6, 2.2], alpha: 1,
@@ -276,6 +276,10 @@ export class Capri {
     this.mouthPulse = 0;
     this.mouthPulseAt = -Infinity;
     this.mouthLevel = 0;
+    this.blinkStart = -Infinity;
+    this.blinkDur = 155;
+    this.blinkLevel = 0;
+    this.eyeLook = [0, 0];
     this.bob = 0;
     this.tilt = 0;
     this.sx = 1;
@@ -286,6 +290,7 @@ export class Capri {
 
     const now = performance.now();
     this.lastActivity = now;
+    this.nextBlink = now + rand(2200, 5200);
     this.nextTwitch = now + rand(4000, 9000);
     this.nextMove = now + rand(40000, 80000);
     this.nextGaze = now + rand(40000, 90000);
@@ -839,7 +844,13 @@ export class Capri {
 
   interval() {
     if (this.stance === 'fall' || this.stance === 'walk' || this.stance === 'climb' || this.stance === 'wall_slide' || this.perchFollowTarget) return 0;
-    if (this.busy || this.act?.player.act.fps === 24 || this.talking || this.mouthLevel > 0.01) return ON_ONES;
+    const now = performance.now();
+    const eyesOn = Boolean(this.sprite?.activeAngleRig?.()?.eyesEnabled);
+    const blinking = eyesOn && (
+      (now >= this.blinkStart && now <= this.blinkStart + this.blinkDur + 40)
+      || (this.blinkLevel > 0.01 && this.blinkLevel < 0.99)
+    );
+    if (this.busy || this.act?.player.act.fps === 24 || this.talking || this.mouthLevel > 0.01 || blinking) return ON_ONES;
     if (this.musicPlaying && (this.musicBeat || this.musicSpin || this.musicEnergy > 0.25) && this.canReactToMusic()) return ON_ONES;
     return this.mode === 'sleep' ? ASLEEP : ON_TWOS;
   }
@@ -1313,6 +1324,61 @@ export class Capri {
     this.mouthLevel += (mouthTarget - this.mouthLevel) * mouthRate;
     if (this.mouthLevel < 0.008 && mouthTarget === 0) this.mouthLevel = 0;
     p.mouth = this.mouthLevel;
+
+    // Natural autonomous blinking + pose-driven eyelids & gaze tracking
+    const isSleep = this.mode === 'sleep' || this.stance === 'sleep';
+    if (!isSleep && now >= this.nextBlink) {
+      this.blinkStart = now;
+      this.blinkDur = rand(140, 175);
+      const doDouble = Math.random() < 0.2;
+      this.nextBlink = doDouble ? now + this.blinkDur + rand(90, 150) : now + rand(2400, 6200);
+    }
+    let autoBlink = 0;
+    const blinkAge = now - this.blinkStart;
+    if (!isSleep && blinkAge >= 0 && blinkAge < this.blinkDur) {
+      const t = blinkAge / this.blinkDur;
+      if (t < 0.42) autoBlink = t / 0.42;
+      else if (t < 0.58) autoBlink = 1;
+      else autoBlink = Math.max(0, 1 - (t - 0.58) / 0.42);
+    }
+    const blinkTarget = clamp(Math.max(pose.blink || 0, isSleep ? 1 : autoBlink), 0, 1);
+    const blinkRate = blinkTarget > this.blinkLevel ? 0.82 : 0.65;
+    this.blinkLevel += (blinkTarget - this.blinkLevel) * blinkRate;
+    if (this.blinkLevel < 0.008 && blinkTarget === 0) this.blinkLevel = 0;
+    if (this.blinkLevel > 0.992 && blinkTarget === 1) this.blinkLevel = 1;
+    p.blink = this.blinkLevel;
+    p.eyeSmile = clamp(pose.eyeSmile || 0, 0, 1);
+
+    let lookX = 0;
+    let lookY = 0;
+    const poseLook = Array.isArray(pose.eyeLook) ? pose.eyeLook : null;
+    if (poseLook && (Math.abs(poseLook[0]) > 0.01 || Math.abs(poseLook[1]) > 0.01)) {
+      lookX = clamp(poseLook[0], -1, 1);
+      lookY = clamp(poseLook[1], -1, 1);
+    } else if (!isSleep && this.blinkLevel < 0.85) {
+      const target = this.pointing?.aim || this.mouse;
+      if (target && Number.isFinite(target.x) && Number.isFinite(target.y)) {
+        const h = this.head();
+        let dx = clamp((target.x - h.x) / 240, -1, 1);
+        let dy = clamp((target.y - h.y) / 220, -1, 1);
+        dx *= spriteFacing;
+        if (this.upside) {
+          dx = -dx;
+          dy = -dy;
+        }
+        if (this.activeAngle === 'left' || this.activeAngle === 'right') {
+          dx *= 0.55;
+        }
+        lookX = dx;
+        lookY = dy;
+      }
+    }
+    this.eyeLook[0] += (lookX - this.eyeLook[0]) * 0.28;
+    this.eyeLook[1] += (lookY - this.eyeLook[1]) * 0.28;
+    if (Math.abs(this.eyeLook[0]) < 0.004 && lookX === 0) this.eyeLook[0] = 0;
+    if (Math.abs(this.eyeLook[1]) < 0.004 && lookY === 0) this.eyeLook[1] = 0;
+    p.eyeLook = [this.eyeLook[0], this.eyeLook[1]];
+
     p.smear = pose.smear;
     p.echo = (beat && (beat.echo[0] || beat.echo[1]))
       ? [pose.echo[0] + beat.echo[0], pose.echo[1] + beat.echo[1]]

@@ -55,6 +55,15 @@ uniform float uMouthEnabled;
 uniform vec2 uRigMouth;
 uniform vec2 uRigMouthSize;
 uniform vec3 uMouthColor;
+uniform float uEyesEnabled;
+uniform float uEyesCount;
+uniform vec2 uRigEyeL;
+uniform vec2 uRigEyeR;
+uniform vec2 uRigEyeSize;
+uniform vec3 uEyelidColor;
+uniform float uBlink;
+uniform vec2 uEyeLook;
+uniform float uEyeSmile;
 
 const float AXIS = 118.0;
 
@@ -165,6 +174,67 @@ vec4 applyMouthStraight(vec4 c, vec2 s) {
   float alphaGate = smoothstep(0.15, 0.55, c.a);
   c.rgb = mix(c.rgb, cavity, inside * alphaGate);
   return c;
+}
+
+vec2 nearestEye(vec2 s) {
+  float pickR = step(1.5, uEyesCount) * step(abs(s.x - uRigEyeR.x), abs(s.x - uRigEyeL.x));
+  return mix(uRigEyeL, uRigEyeR, pickR);
+}
+
+vec2 warpEye(vec2 s, vec2 center) {
+  vec2 rad = max(vec2(1.8, 1.2), uRigEyeSize);
+  vec2 d = s - center;
+  vec2 n = d / rad;
+  float r = length(n);
+  float blink = clamp(uBlink, 0.0, 1.0);
+  float gazeMask = (1.0 - smoothstep(0.24, 0.94, r)) * (1.0 - smoothstep(0.55, 0.95, blink));
+  vec2 look = clamp(uEyeLook, vec2(-1.0), vec2(1.0));
+  vec2 shift = look * rad * vec2(0.25, 0.22) * gazeMask;
+  float mid = mix(0.0, 0.50, blink);
+  float pullY = (n.y - mid) * min(0.40, blink * 0.52) * rad.y * (1.0 - smoothstep(0.45, 1.05, r));
+  return vec2(s.x - shift.x, s.y - shift.y + pullY);
+}
+
+vec2 warpFace(vec2 s) {
+  vec2 p = warpMouth(s);
+  if (uEyesEnabled < 0.5) return p;
+  return warpEye(p, nearestEye(p));
+}
+
+vec4 applyEye(vec4 c, vec2 s, vec2 center) {
+  vec2 rad = max(vec2(1.8, 1.2), uRigEyeSize);
+  vec2 d = s - center;
+  vec2 n = d / rad;
+  float blink = clamp(uBlink, 0.0, 1.0);
+  float archBase = max(0.0, 1.0 - n.x * n.x);
+  float restCurve = 0.34 + 0.16 * archBase;
+  float smileCurve = 0.28 - 0.52 * archBase;
+  float meetY = mix(restCurve, smileCurve, clamp(uEyeSmile, 0.0, 1.0));
+  float topEdge = mix(-0.92 - 0.18 * archBase, meetY, blink);
+  float botEdge = mix(0.88 + 0.14 * archBase, meetY, blink);
+  float xMask = 1.0 - smoothstep(0.76, 1.12, abs(n.x));
+  float yMask = 1.0 - smoothstep(0.84, 1.24, abs(n.y));
+  float socketMask = (1.0 - smoothstep(0.78, 1.14, length(n * vec2(0.94, 0.92)))) * xMask * yMask;
+  float pxY = max(0.08, 0.85 / rad.y);
+  float upperCov = 1.0 - smoothstep(topEdge - pxY, topEdge + pxY * 0.4, n.y);
+  float lowerCov = smoothstep(botEdge - pxY * 0.4, botEdge + pxY, n.y);
+  float lidCov = clamp(max(upperCov, lowerCov), 0.0, 1.0) * socketMask * smoothstep(0.02, 0.16, blink);
+  vec3 lidCol = mix(uEyelidColor * vec3(0.96, 0.93, 0.92), min(vec3(1.0), uEyelidColor * vec3(1.02, 1.01, 1.0)), smoothstep(-0.85, 0.35, n.y));
+  float creaseW = (1.0 - smoothstep(0.04, 0.15, abs(n.y - (topEdge - 0.44)))) * (1.0 - smoothstep(0.40, 0.82, abs(n.x))) * smoothstep(0.50, 0.94, blink) * socketMask;
+  lidCol = mix(lidCol, uEyelidColor * vec3(0.80, 0.72, 0.70), creaseW * 0.32);
+  float lashHalf = mix(0.10, 0.16, 1.0 - n.x * n.x * 0.65) + pxY * 0.28;
+  float lashLine = (1.0 - smoothstep(lashHalf * 0.45, lashHalf + pxY * 0.5, abs(n.y - topEdge))) * (1.0 - smoothstep(0.78, 1.06, abs(n.x))) * smoothstep(0.08, 0.28, blink);
+  vec3 lashCol = min(uEyelidColor * vec3(0.28, 0.21, 0.19), vec3(0.26, 0.18, 0.16));
+  float alphaGate = smoothstep(0.15, 0.55, c.a);
+  c.rgb = mix(c.rgb, lidCol, lidCov * alphaGate);
+  c.rgb = mix(c.rgb, lashCol, lashLine * alphaGate);
+  return c;
+}
+
+vec4 applyFaceStraight(vec4 c, vec2 s) {
+  c = applyMouthStraight(c, s);
+  if (uEyesEnabled < 0.5 || uBlink <= 0.005 || c.a <= 0.08) return c;
+  return applyEye(c, s, nearestEye(s));
 }
 `;
 
@@ -393,7 +463,7 @@ vec2 customWarp(vec2 q) {
 
 vec4 sampleChar(vec2 q) {
   vec2 s = customWarp(q);
-  vec4 c = applyMouthStraight(tex(warpMouth(s)), s);
+  vec4 c = applyFaceStraight(tex(warpFace(s)), s);
   if (c.a <= 0.0) return vec4(0.0);
   if (uGrade > 0.001) {
     vec3 h = rgb2hsv(c.rgb);
@@ -497,7 +567,7 @@ vec4 sampleRigged(vec2 s) {
 }
 
 vec4 sampleRiggedTorso(vec2 s) {
-  vec4 c = applyMouthStraight(tex(warpMouth(s)), s);
+  vec4 c = applyFaceStraight(tex(warpFace(s)), s);
   return vec4(c.rgb * c.a, c.a);
 }
 
@@ -854,8 +924,13 @@ vec4 texBody(vec2 p) {
   return texture2D(uBodyTex, uv);
 }
 
-vec4 sampleBody(vec2 s) {
-  vec4 c = applyMouthStraight(texBody(warpMouth(s)), s);
+vec4 sampleBodyRaw(vec2 s) {
+  vec4 c = texBody(s);
+  return vec4(c.rgb * c.a, c.a);
+}
+
+vec4 sampleBodyFace(vec2 s) {
+  vec4 c = applyFaceStraight(texBody(warpFace(s)), s);
   return vec4(c.rgb * c.a, c.a);
 }
 
@@ -926,11 +1001,15 @@ vec4 torsoSide(vec2 bq, bool moveArms) {
   vec2 qB = unsitSide(bq);
   float maskA = (moveArms && uHasBodyTex < 0.5) ? armMaskErase(qB, uRigShoulderL, uRigElbowL, uRigHandL, 0.0) : 0.0;
   float armErase = smoothstep(0.04, 0.45, maskA);
-  if (!legsActive()) {
-    return armErase >= 0.999 ? vec4(0.0) : sampleBody(qB) * (1.0 - armErase);
-  }
+  bool legs = legsActive();
+  bool walk = legs && sideWalk();
   float ky = kneeSY();
-  if (sideWalk()) {
+  vec2 bodyCoord = walk ? bq : qB;
+  float bodyErase = walk ? max(armErase, smoothstep(uRigHipY - 1.0, uRigHipY + 7.0, bq.y)) : armErase;
+  bool hideBody = bodyErase >= 0.999 || (legs && !walk && step(ky - 6.0, qB.y) > 0.0);
+  vec4 b = hideBody ? vec4(0.0) : sampleBodyFace(bodyCoord) * (1.0 - bodyErase);
+  if (!legs) return b;
+  if (walk) {
     float climbW = climbFactor();
     float kNear = uRigProfile > 0.0 ? uKickL : uKickR;
     float kFar = uRigProfile > 0.0 ? uKickR : uKickL;
@@ -938,11 +1017,9 @@ vec4 torsoSide(vec2 bq, bool moveArms) {
     vec2 qFar = sideLegCoordsFor(bq, ky, kFar, climbW);
     float mNear = smoothstep(uRigHipY - 3.0, uRigHipY + 4.0, qNear.y);
     float mFar = smoothstep(uRigHipY - 3.0, uRigHipY + 4.0, qFar.y);
-    vec4 lNear = mNear > 0.02 ? sampleBody(qNear) * mNear : vec4(0.0);
-    vec4 lFar = mFar > 0.02 ? sampleBody(qFar) * mFar : vec4(0.0);
+    vec4 lNear = mNear > 0.02 ? sampleBodyRaw(qNear) * mNear : vec4(0.0);
+    vec4 lFar = mFar > 0.02 ? sampleBodyRaw(qFar) * mFar : vec4(0.0);
     lFar.rgb *= 0.76;
-    float erase = max(armErase, smoothstep(uRigHipY - 1.0, uRigHipY + 7.0, bq.y));
-    vec4 b = erase >= 0.999 ? vec4(0.0) : sampleBody(bq) * (1.0 - erase);
     vec4 bodyAndFar = b + lFar * (1.0 - b.a);
     return bq.y < uRigHipY + 4.0
       ? bodyAndFar + lNear * (1.0 - bodyAndFar.a)
@@ -951,8 +1028,7 @@ vec4 torsoSide(vec2 bq, bool moveArms) {
   float kY = uRigHipY + (ky - uRigHipY) * thighScale();
   float kSit = uRigProfile > 0.0 ? (uKickL - uKickR) * 0.65 : (uKickR - uKickL) * 0.65;
   vec2 qL = unsitSide(rot(bq, vec2(uRigKneeL.x, kY), kSit));
-  vec4 b = (step(ky - 6.0, qB.y) > 0.0 || armErase >= 0.999) ? vec4(0.0) : sampleBody(qB) * (1.0 - armErase);
-  vec4 l = step(ky - 6.0, qL.y) > 0.0 ? sampleBody(qL) : vec4(0.0);
+  vec4 l = step(ky - 6.0, qL.y) > 0.0 ? sampleBodyRaw(qL) : vec4(0.0);
   return l + b * (1.0 - l.a);
 }
 
@@ -1023,7 +1099,7 @@ float rigCharAlpha(vec2 q) {
 vec4 rigSplitSample(vec2 q) {
   vec2 bq = bendRig(q);
   float e = (sideMoveArms() && uHasBodyTex < 0.5) ? smoothstep(0.04, 0.45, armMaskErase(bq, uRigShoulderL, uRigElbowL, uRigHandL, 0.0)) : 0.0;
-  return e >= 0.999 ? vec4(0.0) : sampleBody(bq) * (1.0 - e);
+  return e >= 0.999 ? vec4(0.0) : sampleBodyRaw(bq) * (1.0 - e);
 }` + RIGGED_MAIN;
 
 const UNIFORMS = [
@@ -1033,6 +1109,7 @@ const UNIFORMS = [
   'uSmear', 'uEcho', 'uGlitch', 'uGlitchSeed',
   'uSplit', 'uCollapse', 'uDissolve', 'uSparkle', 'uGrade', 'uSil', 'uMisreg', 'uRim', 'uAlpha', 'uPx',
   'uMouth', 'uMouthEnabled', 'uRigMouth', 'uRigMouthSize', 'uMouthColor',
+  'uEyesEnabled', 'uEyesCount', 'uRigEyeL', 'uRigEyeR', 'uRigEyeSize', 'uEyelidColor', 'uBlink', 'uEyeLook', 'uEyeSmile',
   'uRigFace', 'uRigNeck', 'uRigShoulderL', 'uRigElbowL', 'uRigHandL', 'uRigShoulderR', 'uRigElbowR', 'uRigHandR',
   'uRigArmRadii', 'uRigArmRest', 'uRigHipY', 'uRigLegSplitX', 'uRigKneeL', 'uRigAnkleL', 'uRigKneeR', 'uRigAnkleR', 'uRigProfile',
   'uBodyTex', 'uBodyFit', 'uHasBodyTex', 'uArmTex', 'uHasArmTex',
@@ -1363,6 +1440,7 @@ export class SpriteRenderer {
       } else {
         if (this.u?.uFit) this.gl.uniform4f(this.u.uFit, this.fit.ox, this.fit.oy, this.fit.sw, this.fit.sh);
         this.applyMouthUniforms();
+        this.applyEyeUniforms();
         this.applyRigUniforms();
       }
       this.syncBodyTexture();
@@ -1465,6 +1543,32 @@ export class SpriteRenderer {
     }
   }
 
+  applyEyeUniforms() {
+    const { gl, u, fit } = this;
+    if (!gl || !u || !u.uEyesEnabled || !fit) return;
+    const ar = this.activeAngleRig();
+    const isSide = this.angle === 'left' || this.angle === 'right';
+    const isRight = this.angle === 'right';
+    const primaryEye = isRight ? (ar?.eyeR || ar?.eyeL) : (ar?.eyeL || ar?.eyeR);
+    const secondaryEye = ar?.eyeR || ar?.eyeL;
+    const enabled = Boolean(ar?.eyesEnabled && primaryEye);
+    gl.uniform1f(u.uEyesEnabled, enabled ? 1 : 0);
+    if (!enabled) return;
+    const px = (nx) => fit.ox + nx * fit.sw;
+    const py = (ny) => fit.oy + ny * fit.sh;
+    if (u.uEyesCount) gl.uniform1f(u.uEyesCount, isSide ? 1 : 2);
+    if (u.uRigEyeL) gl.uniform2f(u.uRigEyeL, px(primaryEye.x), py(primaryEye.y));
+    if (u.uRigEyeR && secondaryEye) gl.uniform2f(u.uRigEyeR, px(secondaryEye.x), py(secondaryEye.y));
+    if (u.uRigEyeSize) gl.uniform2f(u.uRigEyeSize, ar.eyeWidth * fit.sw * 0.5, ar.eyeHeight * fit.sh * 0.5);
+    if (u.uEyelidColor) {
+      const clean = String(ar.eyelidColor || '#f6d7c3').replace('#', '');
+      const r = clean.length === 6 ? parseInt(clean.slice(0, 2), 16) / 255 : 0.965;
+      const g = clean.length === 6 ? parseInt(clean.slice(2, 4), 16) / 255 : 0.843;
+      const b = clean.length === 6 ? parseInt(clean.slice(4, 6), 16) / 255 : 0.765;
+      gl.uniform3f(u.uEyelidColor, r, g, b);
+    }
+  }
+
   applySkinUniforms() {
     const { gl, u, fit, skinConfig } = this;
     if (!gl || !u) return;
@@ -1473,6 +1577,7 @@ export class SpriteRenderer {
     if (u.uHueShift) gl.uniform1f(u.uHueShift, skinConfig.hueShift);
     this.syncBodyTexture();
     this.applyMouthUniforms();
+    this.applyEyeUniforms();
     this.applyRigUniforms();
   }
 
@@ -1540,6 +1645,12 @@ export class SpriteRenderer {
     gl.uniform3f(u.uRim, skinConfig.rim[0], skinConfig.rim[1], skinConfig.rim[2]);
     gl.uniform1f(u.uAlpha, s.alpha);
     if (u.uMouth) gl.uniform1f(u.uMouth, s.mouth || 0);
+    if (u.uBlink) gl.uniform1f(u.uBlink, s.blink || 0);
+    if (u.uEyeLook) {
+      const look = Array.isArray(s.eyeLook) ? s.eyeLook : [0, 0];
+      gl.uniform2f(u.uEyeLook, look[0] || 0, look[1] || 0);
+    }
+    if (u.uEyeSmile) gl.uniform1f(u.uEyeSmile, s.eyeSmile || 0);
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
   }
 }
